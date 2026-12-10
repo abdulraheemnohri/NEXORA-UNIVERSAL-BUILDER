@@ -35,8 +35,15 @@ Last updated: 2026-12-11
 - [ ] Verified Windows/Linux installers.
 - [ ] Full unit, integration, accessibility, security, and end-to-end coverage.
 
+## Project workspace milestone
+- [x] Added the Applications workspace UI with create dialog, active/archived filter, project cards, duplicate and archive actions.
+- [x] Connected the UI to Tauri commands for local SQLite persistence; browser preview clearly disables persistence actions instead of pretending to save.
+- [x] Added a Playwright check for the browser-preview storage boundary.
+- [x] Corrected the two Rust formatting differences reported by CI run 14.
+- [ ] Re-run native Rust tests and Tauri check against the latest changes.
+
 ## Verification
-- CI run 8: frontend build and Playwright passed; Rust formatting passed.
+- CI run 14: frontend build and Playwright passed; Rust formatting failed on two line-wrapping differences in project command signatures, now corrected.
 - CI run 8: Rust tests failed because Tauri's build-time context generator attempted to load the absent src-tauri/icons/icon.png. The native check was skipped after that failure.
 - The configuration now explicitly uses no bundle icons; CI run 9 is rechecking this change.
 - Project schema and native CRUD commands were added in later commits; CI run 12 is validating the latest Rust changes. Frontend project-management UI is not yet connected.
