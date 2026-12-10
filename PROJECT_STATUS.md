@@ -15,7 +15,7 @@ Last updated: 2026-12-10
 - [x] Initial desktop workspace UI lists all 13 catalog modules, including complaint/service requests.
 - [x] Playwright smoke-test setup and GitHub Actions validation workflow added.
 - [x] Figma product design file created with editable dashboard, Form Designer, and Workflow Studio screens; all three were visually inspected.
-- [x] CI checkout now configures the repository's SHA-256 Git object format before checkout.
+- [x] CI runner initialization corrected for the repository's SHA-256 Git object format.
 
 ## Not yet implemented
 - [ ] Visual page, form, database, and workflow designers in the running app.
@@ -30,13 +30,14 @@ Last updated: 2026-12-10
 - [ ] Full unit, integration, accessibility, security, and end-to-end coverage.
 
 ## Verification
-- CI run 1 failed in both jobs during checkout because the runner initialized a SHA-1 Git repository while this GitHub repository advertises SHA-256 objects. Compilation and tests did not start.
-- CI run 5 failed for the same reason. The workflow now sets `init.defaultObjectFormat=sha256` before checkout; a run of this latest correction is still required.
+- CI run 1 failed during checkout because the runner used SHA-1 while this repository advertises SHA-256 objects.
+- CI run 6 successfully checked out the branch after configuring Git SHA-256, then the frontend job stopped in setup-node because npm caching expected a lockfile that does not exist yet.
+- The workflow now removes the lockfile-dependent npm cache setting. The next run must verify dependency installation, TypeScript/Vite build, Playwright, Rust tests, and cargo check.
 - No local Windows/Linux build or test execution has been performed in this remote-only pass.
 - Figma frames are editable design prototypes, not proof that those screens are implemented in the desktop app.
 
 ## Next atomic tasks
-1. Obtain a successful GitHub Actions checkout and verify frontend/Rust jobs.
+1. Verify the next CI run and fix any reproducible build/test failures.
 2. Implement typed project models and versioned SQLite migrations.
 3. Add workspace persistence and project create/open/duplicate/archive flows.
 4. Implement the Form Designer with save/reopen and validation tests.
