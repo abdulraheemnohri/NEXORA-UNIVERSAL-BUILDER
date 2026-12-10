@@ -16,3 +16,11 @@ test("navigation selection changes without a network dependency", async ({ page 
   await workflowButton.click();
   await expect(workflowButton).toHaveClass(/active/);
 });
+
+test("applications workspace explains browser preview storage limits", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Applications" }).click();
+  await expect(page.getByRole("heading", { name: "Your applications" })).toBeVisible();
+  await expect(page.getByText(/Project persistence is available inside the Tauri desktop app/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "＋ New application" })).toBeDisabled();
+});
