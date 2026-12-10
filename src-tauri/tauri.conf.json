@@ -29,6 +29,7 @@
   "bundle": {
     "active": true,
     "targets": "all",
+    "icon": [],
     "category": "Productivity",
     "shortDescription": "Offline-first no-code application builder",
     "longDescription": "Create and run local management applications without writing code."
