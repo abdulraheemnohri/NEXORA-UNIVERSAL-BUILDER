@@ -14,10 +14,13 @@ jobs:
     name: Frontend build and Playwright
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
         with:
-          node-version: 20
+          ref: ${{ github.ref }}
+          fetch-depth: 0
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
           cache: npm
       - name: Install Node dependencies
         run: npm install
@@ -32,7 +35,10 @@ jobs:
     name: Rust formatting and native checks
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.ref }}
+          fetch-depth: 0
       - name: Install Tauri Linux dependencies
         run: |
           sudo apt-get update
