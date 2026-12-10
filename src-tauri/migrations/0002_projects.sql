@@ -12,6 +12,8 @@ CREATE TABLE IF NOT EXISTS projects (
 CREATE INDEX IF NOT EXISTS idx_projects_status_updated
     ON projects(status, updated_at DESC);
 
-INSERT OR IGNORE INTO app_metadata (key, value)
-VALUES ('schema_version', '2');
+INSERT INTO app_metadata (key, value)
+VALUES ('schema_version', '2')
+ON CONFLICT(key) DO UPDATE SET value = excluded.value,
+    updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now');
 
