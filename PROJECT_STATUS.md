@@ -14,8 +14,8 @@ Last updated: 2026-12-10
 - [x] SQLite bootstrap migration and native runtime-status command added.
 - [x] Initial desktop workspace UI lists all 13 catalog modules, including complaint/service requests.
 - [x] Playwright smoke-test setup and GitHub Actions validation workflow added.
-- [x] Figma product design file created with editable desktop dashboard and Form Designer screens; both visually inspected.
-- [x] CI checkout configuration updated to explicitly fetch the triggering ref.
+- [x] Figma product design file created with editable dashboard, Form Designer, and Workflow Studio screens; all three were visually inspected.
+- [x] CI checkout now configures the repository's SHA-256 Git object format before checkout.
 
 ## Not yet implemented
 - [ ] Visual page, form, database, and workflow designers in the running app.
@@ -30,13 +30,13 @@ Last updated: 2026-12-10
 - [ ] Full unit, integration, accessibility, security, and end-to-end coverage.
 
 ## Verification
-- The first GitHub Actions run failed in both jobs during checkout, before dependencies, compilation, or tests ran. The logs reported that the initial commit SHA could not be fetched by the runner.
-- The workflow now explicitly checks out `github.ref` with full history. A subsequent run for the corrected workflow has not yet been observed.
+- CI run 1 failed in both jobs during checkout because the runner initialized a SHA-1 Git repository while this GitHub repository advertises SHA-256 objects. Compilation and tests did not start.
+- CI run 5 failed for the same reason. The workflow now sets `init.defaultObjectFormat=sha256` before checkout; a run of this latest correction is still required.
 - No local Windows/Linux build or test execution has been performed in this remote-only pass.
 - Figma frames are editable design prototypes, not proof that those screens are implemented in the desktop app.
 
 ## Next atomic tasks
-1. Obtain a successful GitHub Actions run and fix any verified build/test failures.
+1. Obtain a successful GitHub Actions checkout and verify frontend/Rust jobs.
 2. Implement typed project models and versioned SQLite migrations.
 3. Add workspace persistence and project create/open/duplicate/archive flows.
 4. Implement the Form Designer with save/reopen and validation tests.

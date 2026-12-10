@@ -15,10 +15,12 @@ jobs:
     name: Frontend build and Playwright
     runs-on: ubuntu-latest
     steps:
+      - name: Configure Git SHA-256 object format
+        run: git config --global init.defaultObjectFormat sha256
       - uses: actions/checkout@v5
         with:
           ref: ${{ github.ref }}
-          fetch-depth: 0
+          fetch-depth: 1
       - uses: actions/setup-node@v5
         with:
           node-version: 22
@@ -36,10 +38,12 @@ jobs:
     name: Rust formatting and native checks
     runs-on: ubuntu-latest
     steps:
+      - name: Configure Git SHA-256 object format
+        run: git config --global init.defaultObjectFormat sha256
       - uses: actions/checkout@v5
         with:
           ref: ${{ github.ref }}
-          fetch-depth: 0
+          fetch-depth: 1
       - name: Install Tauri Linux dependencies
         run: |
           sudo apt-get update
