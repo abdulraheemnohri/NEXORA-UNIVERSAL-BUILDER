@@ -10,6 +10,7 @@ type RuntimeStatus = {
 };
 
 const modules = [
+  ["📣", "Complaint & service requests", "Tickets, SLAs, assignments and resolution"],
   ["🔔", "Notification engine", "Local alerts, templates, schedules and delivery adapters"],
   ["📁", "Document & file manager", "Folders, metadata, versions, approvals and access grants"],
   ["🗓️", "Calendar & scheduling", "Events, recurring schedules, resources and conflict checks"],
@@ -91,7 +92,7 @@ export default function App() {
         </section>
 
         <section className="metrics-grid" aria-label="Platform overview">
-          <article className="metric-card"><span>Built-in modules</span><strong>12</strong><small>Ready to configure</small></article>
+          <article className="metric-card"><span>Built-in modules</span><strong>13</strong><small>Ready to configure</small></article>
           <article className="metric-card"><span>Custom applications</span><strong>∞</strong><small>Limited by local resources</small></article>
           <article className="metric-card"><span>Core runtime</span><strong>100%</strong><small>Designed for offline use</small></article>
           <article className="metric-card"><span>Mandatory cloud services</span><strong>0</strong><small>No hosted dependency</small></article>
@@ -122,7 +123,7 @@ export default function App() {
 
           <aside className="secondary-column">
             <article className="panel modules-panel">
-              <div className="panel-heading"><h2>Built-in platform modules</h2><span>12</span></div>
+              <div className="panel-heading"><h2>Built-in platform modules</h2><span>13</span></div>
               <div className="module-list">
                 {modules.map(([icon, name, description]) => (
                   <button className="module-row" key={name} type="button" onClick={() => setActiveNav("Module library")}>
