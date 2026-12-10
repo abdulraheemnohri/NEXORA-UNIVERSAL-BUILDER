@@ -54,7 +54,10 @@ fn get_runtime_status(state: State<'_, DatabaseState>) -> Result<RuntimeStatus, 
 }
 
 #[tauri::command]
-fn list_projects(state: State<'_, DatabaseState>, include_archived: bool) -> Result<Vec<Project>, String> {
+fn list_projects(
+    state: State<'_, DatabaseState>,
+    include_archived: bool,
+) -> Result<Vec<Project>, String> {
     let connection = state
         .connection
         .lock()
@@ -150,7 +153,10 @@ fn archive_project(state: State<'_, DatabaseState>, project_id: String) -> Resul
 }
 
 #[tauri::command]
-fn duplicate_project(state: State<'_, DatabaseState>, project_id: String) -> Result<Project, String> {
+fn duplicate_project(
+    state: State<'_, DatabaseState>,
+    project_id: String,
+) -> Result<Project, String> {
     let connection = state
         .connection
         .lock()
