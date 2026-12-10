@@ -28,7 +28,9 @@ fn get_runtime_status(state: State<'_, DatabaseState>) -> Result<RuntimeStatus, 
         .map_err(|_| "Local database lock is unavailable".to_string())?;
 
     connection
-        .query_row("SELECT COUNT(*) FROM app_metadata", [], |row| row.get::<_, i64>(0))
+        .query_row("SELECT COUNT(*) FROM app_metadata", [], |row| {
+            row.get::<_, i64>(0)
+        })
         .map_err(|error| format!("Local database health check failed: {error}"))?;
 
     Ok(RuntimeStatus {

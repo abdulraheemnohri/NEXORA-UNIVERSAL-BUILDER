@@ -14,8 +14,10 @@ Last updated: 2026-12-10
 - [x] SQLite bootstrap migration and native runtime-status command added.
 - [x] Initial desktop workspace UI lists all 13 catalog modules, including complaint/service requests.
 - [x] Playwright smoke-test setup and GitHub Actions validation workflow added.
-- [x] Figma product design file created with editable dashboard, Form Designer, and Workflow Studio screens; all three were visually inspected.
+- [x] Figma product design file created with editable dashboard, Form Designer, Workflow Studio, and Data Model Designer frames; all were visually inspected.
 - [x] CI runner initialization corrected for the repository's SHA-256 Git object format.
+- [x] Frontend TypeScript/Vite production build passed in CI.
+- [x] Playwright smoke tests passed in CI.
 
 ## Not yet implemented
 - [ ] Visual page, form, database, and workflow designers in the running app.
@@ -30,14 +32,13 @@ Last updated: 2026-12-10
 - [ ] Full unit, integration, accessibility, security, and end-to-end coverage.
 
 ## Verification
-- CI run 1 failed during checkout because the runner used SHA-1 while this repository advertises SHA-256 objects.
-- CI run 6 successfully checked out the branch after configuring Git SHA-256, then the frontend job stopped in setup-node because npm caching expected a lockfile that does not exist yet.
-- The workflow now removes the lockfile-dependent npm cache setting. The next run must verify dependency installation, TypeScript/Vite build, Playwright, Rust tests, and cargo check.
+- CI run 7: checkout succeeded; frontend build and Playwright passed.
+- CI run 7: Rust formatting check failed on one formatting-only line in `src-tauri/src/lib.rs`. Rust tests and cargo check were skipped as a result. The line is corrected in the next commit.
 - No local Windows/Linux build or test execution has been performed in this remote-only pass.
 - Figma frames are editable design prototypes, not proof that those screens are implemented in the desktop app.
 
 ## Next atomic tasks
-1. Verify the next CI run and fix any reproducible build/test failures.
+1. Re-run CI after the Rust formatting correction and verify Rust tests/cargo check.
 2. Implement typed project models and versioned SQLite migrations.
 3. Add workspace persistence and project create/open/duplicate/archive flows.
 4. Implement the Form Designer with save/reopen and validation tests.
