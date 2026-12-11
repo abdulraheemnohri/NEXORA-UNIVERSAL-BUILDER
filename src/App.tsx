@@ -150,7 +150,7 @@ export default function App() {
     try {
       const saved = await invoke<ProjectDocument>("save_project_document", {
         projectId: selectedProject.id, documentType: "data_model", name: modelName,
-        contentJson: currentModelJson,
+        contentJson: JSON.stringify({ version: 1, entities: modelEntities, relationships: modelRelationships }),
         expectedRevision: modelRevision,
       });
       setModelRevision(saved.revision); setActiveModelId(saved.id);
@@ -201,7 +201,7 @@ export default function App() {
     try {
       const migrationHash = await invoke<string>("apply_data_model_migration", {
         projectId: selectedProject.id,
-        contentJson: JSON.stringify({ version: 1, entities: modelEntities, relationships: modelRelationships }),
+        contentJson: currentModelJson,
         sourceRevision: modelRevision,
       });
       const history = await invoke<SchemaMigration[]>("list_schema_migrations", { projectId: selectedProject.id });
