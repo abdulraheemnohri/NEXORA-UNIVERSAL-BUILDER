@@ -191,7 +191,6 @@ fn duplicate_project(
         .map_err(|error| format!("Project was duplicated but could not be loaded: {error}"))
 }
 
-
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct ProjectDocument {
@@ -454,7 +453,9 @@ mod tests {
             .expect("projects table query");
         assert_eq!(count, 0);
         let documents: i64 = connection
-            .query_row("SELECT COUNT(*) FROM project_documents", [], |row| row.get(0))
+            .query_row("SELECT COUNT(*) FROM project_documents", [], |row| {
+                row.get(0)
+            })
             .expect("documents table query");
         assert_eq!(documents, 0);
     }
@@ -488,10 +489,16 @@ mod tests {
     fn project_documents_are_scoped_and_revisioned() {
         let connection = migrated_database();
         connection
-            .execute("INSERT INTO projects (id, name) VALUES ('p1', 'Project One')", [])
+            .execute(
+                "INSERT INTO projects (id, name) VALUES ('p1', 'Project One')",
+                [],
+            )
             .unwrap();
         connection
-            .execute("INSERT INTO projects (id, name) VALUES ('p2', 'Project Two')", [])
+            .execute(
+                "INSERT INTO projects (id, name) VALUES ('p2', 'Project Two')",
+                [],
+            )
             .unwrap();
         connection
             .execute(
