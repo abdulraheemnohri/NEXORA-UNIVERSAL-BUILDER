@@ -53,6 +53,7 @@ export default function App() {
   const [activeModelId, setActiveModelId] = useState<string | null>(null);
   const [modelRelationships, setModelRelationships] = useState<ModelRelationship[]>([]);
   const [migrationPreview, setMigrationPreview] = useState("");
+  const [previewedModelJson, setPreviewedModelJson] = useState("");
   const [schemaMigrations, setSchemaMigrations] = useState<SchemaMigration[]>([]);
 
   const loadProjects = useCallback(async () => {
@@ -149,7 +150,7 @@ export default function App() {
     try {
       const saved = await invoke<ProjectDocument>("save_project_document", {
         projectId: selectedProject.id, documentType: "data_model", name: modelName,
-        contentJson: JSON.stringify({ version: 1, entities: modelEntities, relationships: modelRelationships }),
+        contentJson: currentModelJson,
         expectedRevision: modelRevision,
       });
       setModelRevision(saved.revision); setActiveModelId(saved.id);
@@ -173,6 +174,7 @@ export default function App() {
     try {
       const sql = await invoke<string>("preview_data_model_migration", { contentJson: JSON.stringify({ version: 1, entities: modelEntities, relationships: modelRelationships }) });
       setMigrationPreview(sql);
+      setPreviewedModelJson(JSON.stringify({ version: 1, entities: modelEntities, relationships: modelRelationships }));
     } catch (err) { setError(String(err)); setMigrationPreview(""); }
     finally { setBusy(false); }
   }
@@ -184,6 +186,11 @@ export default function App() {
     }
     if (!migrationPreview) {
       setError("Generate and review the SQL preview before applying.");
+      return;
+    }
+    const currentModelJson = JSON.stringify({ version: 1, entities: modelEntities, relationships: modelRelationships });
+    if (currentModelJson !== previewedModelJson) {
+      setError("The data model changed after preview. Generate a fresh SQL preview before applying.");
       return;
     }
     const approved = window.confirm(

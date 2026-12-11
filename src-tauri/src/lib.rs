@@ -893,8 +893,8 @@ mod tests {
             .expect("insert project");
         let model = serde_json::json!({
             "entities": [
-                {"id":"existing","name":"projects","fields":[]},
-                {"id":"new","name":"NewEntity","fields":[]}
+                {"id":"new","name":"NewEntity","fields":[]},
+                {"id":"existing","name":"projects","fields":[]}
             ],
             "relationships": []
         });
