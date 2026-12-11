@@ -49,3 +49,11 @@ test("data designer exposes relationship controls only after an application is s
   await expect(page.getByRole("heading", { name: "No application selected" })).toBeVisible();
   await expect(page.getByRole("button", { name: /Add relationship/ })).toHaveCount(0);
 });
+
+
+test("data designer keeps schema apply unavailable in browser preview", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Data designer" }).click();
+  await expect(page.getByRole("heading", { name: "No application selected" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Review & apply migration" })).toHaveCount(0);
+});

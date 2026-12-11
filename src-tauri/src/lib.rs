@@ -3,6 +3,7 @@ use std::sync::Mutex;
 
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
+use sha2::{Digest, Sha256};
 use tauri::{Manager, State};
 
 struct DatabaseState {
@@ -18,6 +19,15 @@ struct RuntimeStatus {
     database: String,
     offline_mode: bool,
     database_path: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SchemaMigration {
+    migration_hash: String,
+    source_revision: i64,
+    sql_text: String,
+    applied_at: String,
 }
 
 #[derive(Serialize)]
@@ -590,6 +600,109 @@ fn compile_data_model_sql(content_json: &str) -> Result<String, String> {
     Ok(statements.join("\n\n"))
 }
 
+fn apply_data_model_migration_to_connection(
+    connection: &mut Connection,
+    project_id: &str,
+    content_json: &str,
+    source_revision: i64,
+) -> Result<String, String> {
+    if content_json.len() > 1_000_000 {
+        return Err("Data model migration cannot exceed 1 MB".to_string());
+    }
+    if source_revision < 1 {
+        return Err("Save the data model before applying a migration".to_string());
+    }
+    let sql_text = compile_data_model_sql(content_json)?;
+    let migration_hash = format!("{:x}", Sha256::digest(content_json.as_bytes()));
+    let transaction = connection
+        .transaction()
+        .map_err(|error| format!("Could not start schema migration transaction: {error}"))?;
+    let project_exists: bool = transaction
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM projects WHERE id = ?1 AND status = 'active')",
+            [project_id],
+            |row| row.get(0),
+        )
+        .map_err(|error| format!("Could not validate migration project: {error}"))?;
+    if !project_exists {
+        return Err("Active project was not found".to_string());
+    }
+    let already_applied: bool = transaction
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM schema_migrations WHERE project_id = ?1 AND migration_hash = ?2)",
+            params![project_id, migration_hash],
+            |row| row.get(0),
+        )
+        .map_err(|error| format!("Could not check migration history: {error}"))?;
+    if already_applied {
+        return Ok(migration_hash);
+    }
+    transaction
+        .execute_batch(&sql_text)
+        .map_err(|error| format!("Schema migration was rolled back: {error}"))?;
+    transaction
+        .execute(
+            "INSERT INTO schema_migrations (project_id, migration_hash, source_revision, sql_text, model_json)
+             VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![project_id, migration_hash, source_revision, sql_text, content_json],
+        )
+        .map_err(|error| format!("Could not record schema migration: {error}"))?;
+    transaction
+        .commit()
+        .map_err(|error| format!("Could not commit schema migration: {error}"))?;
+    Ok(migration_hash)
+}
+
+#[tauri::command]
+fn apply_data_model_migration(
+    state: State<'_, DatabaseState>,
+    project_id: String,
+    content_json: String,
+    source_revision: i64,
+) -> Result<String, String> {
+    let mut connection = state
+        .connection
+        .lock()
+        .map_err(|_| "Local database lock is unavailable".to_string())?;
+    apply_data_model_migration_to_connection(
+        &mut connection,
+        &project_id,
+        &content_json,
+        source_revision,
+    )
+}
+
+#[tauri::command]
+fn list_schema_migrations(
+    state: State<'_, DatabaseState>,
+    project_id: String,
+) -> Result<Vec<SchemaMigration>, String> {
+    let connection = state
+        .connection
+        .lock()
+        .map_err(|_| "Local database lock is unavailable".to_string())?;
+    let mut statement = connection
+        .prepare(
+            "SELECT migration_hash, source_revision, sql_text, applied_at
+             FROM schema_migrations
+             WHERE project_id = ?1
+             ORDER BY id DESC",
+        )
+        .map_err(|error| format!("Could not prepare migration history query: {error}"))?;
+    let rows = statement
+        .query_map([project_id], |row| {
+            Ok(SchemaMigration {
+                migration_hash: row.get(0)?,
+                source_revision: row.get(1)?,
+                sql_text: row.get(2)?,
+                applied_at: row.get(3)?,
+            })
+        })
+        .map_err(|error| format!("Could not list schema migrations: {error}"))?;
+    rows.collect::<Result<Vec<_>, _>>()
+        .map_err(|error| format!("Could not read migration history row: {error}"))
+}
+
 #[tauri::command]
 fn preview_data_model_migration(content_json: String) -> Result<String, String> {
     if content_json.len() > 1_000_000 {
@@ -611,6 +724,7 @@ pub fn run() {
             connection.execute_batch(include_str!("../migrations/0001_initial.sql"))?;
             connection.execute_batch(include_str!("../migrations/0002_projects.sql"))?;
             connection.execute_batch(include_str!("../migrations/0003_project_documents.sql"))?;
+            connection.execute_batch(include_str!("../migrations/0004_schema_migrations.sql"))?;
 
             app.manage(DatabaseState {
                 connection: Mutex::new(connection),
@@ -628,7 +742,9 @@ pub fn run() {
             list_project_documents,
             save_project_document,
             delete_project_document,
-            preview_data_model_migration
+            preview_data_model_migration,
+            apply_data_model_migration,
+            list_schema_migrations
         ])
         .run(tauri::generate_context!())
         .expect("NEXORA desktop runtime failed");
@@ -636,7 +752,7 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
-    use super::compile_data_model_sql;
+    use super::{apply_data_model_migration_to_connection, compile_data_model_sql};
     use rusqlite::Connection;
 
     fn migrated_database() -> Connection {
@@ -650,6 +766,9 @@ mod tests {
         connection
             .execute_batch(include_str!("../migrations/0003_project_documents.sql"))
             .expect("project documents migration");
+        connection
+            .execute_batch(include_str!("../migrations/0004_schema_migrations.sql"))
+            .expect("schema migrations ledger");
         connection
     }
 
@@ -735,6 +854,88 @@ mod tests {
     }
 
     #[test]
+    fn schema_migration_apply_is_transactional_and_idempotent() {
+        let mut connection = migrated_database();
+        connection
+            .execute(
+                "INSERT INTO projects (id, name) VALUES ('p1', 'Project One')",
+                [],
+            )
+            .expect("insert project");
+        let model = serde_json::json!({
+            "entities": [{
+                "id":"customer",
+                "name":"Customer",
+                "fields":[{"name":"full_name","fieldType":"text","required":true,"unique":false}]
+            }],
+            "relationships": []
+        });
+        let content = model.to_string();
+        let first = apply_data_model_migration_to_connection(&mut connection, "p1", &content, 2)
+            .expect("first migration");
+        let second = apply_data_model_migration_to_connection(&mut connection, "p1", &content, 2)
+            .expect("idempotent repeat");
+        assert_eq!(first, second);
+        let history_count: i64 = connection
+            .query_row(
+                "SELECT COUNT(*) FROM schema_migrations WHERE project_id='p1'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("migration history count");
+        assert_eq!(history_count, 1);
+        let table_exists: bool = connection
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='Customer')",
+                [],
+                |row| row.get(0),
+            )
+            .expect("generated table exists");
+        assert!(table_exists);
+    }
+
+    #[test]
+    fn schema_migration_failure_rolls_back_without_history_entry() {
+        let mut connection = migrated_database();
+        connection
+            .execute(
+                "INSERT INTO projects (id, name) VALUES ('p1', 'Project One')",
+                [],
+            )
+            .expect("insert project");
+        let model = serde_json::json!({
+            "entities": [
+                {"id":"new","name":"NewEntity","fields":[]},
+                {"id":"existing","name":"projects","fields":[]}
+            ],
+            "relationships": []
+        });
+        assert!(apply_data_model_migration_to_connection(
+            &mut connection,
+            "p1",
+            &model.to_string(),
+            1
+        )
+        .is_err());
+        let created: bool = connection
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='NewEntity')",
+                [],
+                |row| row.get(0),
+            )
+            .expect("new table lookup");
+        assert!(!created);
+        let history_count: i64 = connection
+            .query_row(
+                "SELECT COUNT(*) FROM schema_migrations WHERE project_id='p1'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("history count");
+        assert_eq!(history_count, 0);
+    }
+
+    #[test]
     fn migrations_create_metadata_and_projects_tables() {
         let connection = migrated_database();
         let version: String = connection
@@ -744,7 +945,7 @@ mod tests {
                 |row| row.get(0),
             )
             .expect("schema version");
-        assert_eq!(version, "3");
+        assert_eq!(version, "4");
         let count: i64 = connection
             .query_row("SELECT COUNT(*) FROM projects", [], |row| row.get(0))
             .expect("projects table query");
