@@ -115,10 +115,10 @@ export default function App() {
     const doc = docs.find((item) => item.name === modelName) ?? docs[0];
     if (doc) {
       const data = JSON.parse(doc.contentJson) as { entities?: ModelEntity[]; relationships?: ModelRelationship[] };
-      setModelName(doc.name); setModelEntities(data.entities ?? []);
+      setModelName(doc.name); setModelEntities(data.entities ?? []); setModelRelationships(data.relationships ?? []);
       setModelRevision(doc.revision); setActiveModelId(doc.id);
     } else {
-      setModelRevision(null); setActiveModelId(null);
+      setModelRevision(null); setActiveModelId(null); setModelRelationships([]);
     }
   }
   async function saveModel() {
@@ -128,17 +128,23 @@ export default function App() {
     if (modelEntities.some((entity) => !identifier.test(entity.name.trim())) || new Set(entityNames).size !== entityNames.length) {
       setError("Entity names must be unique identifiers (letters, numbers and underscores; start with a letter)."); return;
     }
+    if (modelEntities.length === 0) { setError("Add at least one entity before saving the data model."); return; }
     for (const entity of modelEntities) {
       const names = entity.fields.map((field) => field.name.trim().toLowerCase());
       if (entity.fields.some((field) => !identifier.test(field.name.trim())) || new Set(names).size !== names.length) {
         setError("Field names in each entity must be unique identifiers."); return;
       }
     }
+    const entityIds = new Set(modelEntities.map((entity) => entity.id));
+    const relationshipKeys = modelRelationships.map((relation) => `${relation.fromEntityId}:${relation.toEntityId}:${relation.cardinality}`);
+    if (modelRelationships.some((relation) => !entityIds.has(relation.fromEntityId) || !entityIds.has(relation.toEntityId) || !["one-to-one", "one-to-many", "many-to-many"].includes(relation.cardinality)) || new Set(relationshipKeys).size !== relationshipKeys.length) {
+      setError("Relationships must reference existing entities and must not duplicate the same entity pair and cardinality."); return;
+    }
     setBusy(true); setError(""); setNotice("");
     try {
       const saved = await invoke<ProjectDocument>("save_project_document", {
         projectId: selectedProject.id, documentType: "data_model", name: modelName,
-        contentJson: JSON.stringify({ version: 1, entities: modelEntities }),
+        contentJson: JSON.stringify({ version: 1, entities: modelEntities, relationships: modelRelationships }),
         expectedRevision: modelRevision,
       });
       setModelRevision(saved.revision); setActiveModelId(saved.id);
@@ -147,8 +153,8 @@ export default function App() {
     finally { setBusy(false); }
   }
   function openSavedModel(doc: ProjectDocument) {
-    const data = JSON.parse(doc.contentJson) as { entities?: ModelEntity[] };
-    setModelName(doc.name); setModelEntities(data.entities ?? []);
+    const data = JSON.parse(doc.contentJson) as { entities?: ModelEntity[]; relationships?: ModelRelationship[] };
+    setModelName(doc.name); setModelEntities(data.entities ?? []); setModelRelationships(data.relationships ?? []);
     setModelRevision(doc.revision); setActiveModelId(doc.id);
   }
   function addEntity() {
