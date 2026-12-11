@@ -384,7 +384,6 @@ fn delete_project_document(
     Ok(())
 }
 
-
 fn valid_sql_identifier(value: &str) -> bool {
     let mut chars = value.chars();
     matches!(chars.next(), Some(first) if first.is_ascii_alphabetic())
@@ -426,7 +425,10 @@ fn compile_data_model_sql(content_json: &str) -> Result<String, String> {
         if !valid_sql_identifier(name) {
             return Err(format!("Invalid entity identifier: {name}"));
         }
-        if entity_ids.insert(id.to_string(), name.to_string()).is_some() {
+        if entity_ids
+            .insert(id.to_string(), name.to_string())
+            .is_some()
+        {
             return Err(format!("Duplicate entity id: {id}"));
         }
         if !entity_names.insert(name.to_ascii_lowercase()) {
@@ -444,9 +446,7 @@ fn compile_data_model_sql(content_json: &str) -> Result<String, String> {
                 .and_then(|value| value.as_str())
                 .ok_or_else(|| format!("Entity {name} contains a field without a name"))?;
             if !valid_sql_identifier(field_name) {
-                return Err(format!(
-                    "Invalid field identifier in {name}: {field_name}"
-                ));
+                return Err(format!("Invalid field identifier in {name}: {field_name}"));
             }
             let normalized = field_name.to_ascii_lowercase();
             if !field_names.insert(normalized.clone()) {
@@ -534,9 +534,7 @@ fn compile_data_model_sql(content_json: &str) -> Result<String, String> {
                 let fk = format!("{}_id", from_name.to_ascii_lowercase());
                 let target_entity = entities
                     .iter()
-                    .find(|entity| {
-                        entity.get("id").and_then(|value| value.as_str()) == Some(to_id)
-                    })
+                    .find(|entity| entity.get("id").and_then(|value| value.as_str()) == Some(to_id))
                     .expect("validated target entity");
                 let target_fields = target_entity
                     .get("fields")

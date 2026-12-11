@@ -18,7 +18,7 @@ Last updated: 2026-12-11
 - [x] CI runner initialization corrected for the repository's SHA-256 Git object format.
 - [x] Frontend TypeScript/Vite production build passed in CI.
 - [x] Playwright smoke tests passed in CI.
-- [x] Rust formatting check passed in CI.
+- [ ] Rust formatting check: latest CI run 39 failed on four formatting differences; corrected formatting is being committed and will be rechecked.
 - [x] Removed the implicit missing Tauri bundle icon reference by explicitly configuring an empty icon list.
 - [x] Added SQLite schema version 2 for local projects, with active/archived states and an update index.
 - [x] Added native commands for listing, creating, duplicating, and archiving projects with input validation.
@@ -34,7 +34,8 @@ Last updated: 2026-12-11
 - [x] Form Designer UI connected to project-scoped document persistence.
 - [x] Visual Data Designer in the running app with persisted entity and relationship definitions.
 - [ ] Visual page and workflow designers in the running app.
-- [x] Read-only SQL migration preview compiler with identifier/type/relationship validation.\n- [ ] Execute reviewed schema migrations and build the generated-app renderer.
+- [x] Read-only SQL migration preview compiler with identifier/type/relationship validation.
+- [ ] Execute reviewed schema migrations and build the generated-app renderer.
 - [ ] Full implementations of the 13 built-in modules.
 - [ ] Authentication, recovery, RBAC, and project isolation.
 - [ ] Backup/restore, import/export, and migration manager.
@@ -49,24 +50,25 @@ Last updated: 2026-12-11
 - [x] Connected the UI to Tauri commands for local SQLite persistence; browser preview clearly disables persistence actions instead of pretending to save.
 - [x] Added a Playwright check for the browser-preview storage boundary.
 - [x] Corrected the two Rust formatting differences reported by CI run 14.
+- [x] Corrected the four additional Rust formatting differences reported by CI run 39; native tests were skipped until formatting passes.
 - [ ] Re-run native Rust tests and Tauri check against the latest changes.
 
 ## Verification
 - Branch tree restoration: recovered the full application source after an erroneous icon-fix commit removed tracked files; restored files were verified by reading the Git tree.
 - CI on restored tree: pending; previous Rust failure was caused by the pre-correction icon asset and must be rechecked.
-- CI run 14: frontend build and Playwright passed; Rust formatting failed on two line-wrapping differences in project command signatures, now corrected.
+- CI run 14: frontend build and Playwright passed; Rust formatting failed on two line-wrapping differences in project command signatures, later corrected.
 - CI run 8: Rust tests failed because Tauri's build-time context generator attempted to load the absent src-tauri/icons/icon.png. The native check was skipped after that failure.
-- The configuration now explicitly uses no bundle icons; CI run 9 is rechecking this change.
-- Project schema and native CRUD commands were added in later commits; CI run 12 is validating the latest Rust changes. Frontend project-management UI is not yet connected.
+- The configuration now explicitly uses no bundle icons; CI run 9 rechecked the icon configuration change.
+- Project schema and native CRUD commands were added in later commits; CI run 12 validated the project-management milestone. Later frontend project-management UI is now connected.
 - No local Windows/Linux build or test execution has been performed in this remote-only pass.
 - Figma frames are editable design prototypes, not proof that those screens are implemented in the desktop app.
 
 ## Next atomic tasks
-1. Verify the Tauri icon configuration fix with a fresh CI run.
-2. Connect the Applications workspace UI to project list/create/duplicate/archive commands.
-3. Add project open/selection and project-scoped design state.
-4. Implement the Form Designer with save/reopen and validation tests.
-5. Continue with the data model designer and workflow engine.
+1. Re-run CI after the Rust formatting correction; inspect and fix any compiler or native test failures.
+2. Add a transactional, approval-gated schema migration manager with migration history and integrity checks.
+3. Generate safe, parameterized runtime CRUD from validated data models.
+4. Implement the visual page and workflow designers with persistence and tests.
+5. Expand module implementations, access control, backup/restore, and packaging.
 
 - [x] Added the first project-scoped Data Designer slice: entities, typed fields, required/unique flags, identifier validation, version-aware save/reopen, and browser-preview storage boundary.
 - [x] Add relationship definitions and validation to the visual Data Designer.
