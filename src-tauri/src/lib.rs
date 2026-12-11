@@ -411,7 +411,12 @@ mod tests {
         let connection = migrated_database();
         connection.execute("INSERT INTO projects (id, name) VALUES ('p1', 'Project One')", []).unwrap();
         connection.execute("INSERT INTO projects (id, name) VALUES ('p2', 'Project Two')", []).unwrap();
-        connection.execute("INSERT INTO project_documents (project_id, document_type, name, content_json) VALUES ('p1', 'form', 'Complaint Form', '{\\"fields\\":[]}')", []).unwrap();
+        connection
+            .execute(
+                "INSERT INTO project_documents (project_id, document_type, name, content_json) VALUES (?1, ?2, ?3, ?4)",
+                params!["p1", "form", "Complaint Form", r#"{"fields":[]}"#],
+            )
+            .unwrap();
         let id: String = connection.query_row("SELECT id FROM project_documents WHERE project_id='p1'", [], |row| row.get(0)).unwrap();
         let changed = connection.execute("UPDATE project_documents SET content_json='{}', revision=revision+1 WHERE id=?1 AND project_id='p2' AND revision=1", [&id]).unwrap();
         assert_eq!(changed, 0);
