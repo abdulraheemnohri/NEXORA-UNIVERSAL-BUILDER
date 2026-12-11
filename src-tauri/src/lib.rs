@@ -486,6 +486,11 @@ fn compile_data_model_sql(content_json: &str) -> Result<String, String> {
         match cardinality {
             "one-to-one" | "one-to-many" => {
                 let fk = format!("{}_id", from_name.to_ascii_lowercase());
+                let target_entity = entities.iter().find(|entity| entity.get("id").and_then(|value| value.as_str()) == Some(to_id)).expect("validated target entity");
+                let target_fields = target_entity.get("fields").and_then(|value| value.as_array()).expect("validated fields array");
+                if target_fields.iter().any(|field| field.get("name").and_then(|value| value.as_str()).is_some_and(|name| name.eq_ignore_ascii_case(&fk))) {
+                    return Err(format!("Relationship column {fk} conflicts with an existing field in {to_name}"));
+                }
                 statements.push(format!(
                     "ALTER TABLE {} ADD COLUMN {} TEXT{} REFERENCES {}(\"id\");",
                     sql_quote(to_name),
@@ -500,6 +505,9 @@ fn compile_data_model_sql(content_json: &str) -> Result<String, String> {
                     from_name.to_ascii_lowercase(),
                     to_name.to_ascii_lowercase()
                 );
+                if entity_names.contains(&join_name.to_ascii_lowercase()) {
+                    return Err(format!("Generated relationship table name conflicts with entity: {join_name}"));
+                }
                 statements.push(format!(
                     "CREATE TABLE {} (\n  {} TEXT NOT NULL REFERENCES {}(\"id\"),\n  {} TEXT NOT NULL REFERENCES {}(\"id\"),\n  PRIMARY KEY ({}, {})\n);",
                     sql_quote(&join_name),
@@ -519,6 +527,9 @@ fn compile_data_model_sql(content_json: &str) -> Result<String, String> {
 
 #[tauri::command]
 fn preview_data_model_migration(content_json: String) -> Result<String, String> {
+    if content_json.len() > 1_000_000 {
+        return Err("Data model preview cannot exceed 1 MB".to_string());
+    }
     compile_data_model_sql(&content_json)
 }
 
