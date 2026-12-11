@@ -3,6 +3,8 @@ import { invoke } from "@tauri-apps/api/core";
 
 type RuntimeStatus = { appVersion: string; platform: string; database: string; offlineMode: boolean; databasePath: string };
 type Project = { id: string; name: string; description: string; status: "active" | "archived"; createdAt: string; updatedAt: string };
+type ProjectDocument = { id: string; projectId: string; documentType: string; name: string; contentJson: string; revision: number; createdAt: string; updatedAt: string };
+type FormField = { id: string; label: string; fieldType: string; required: boolean };
 
 const modules = [
   ["📣", "Complaint & service requests", "Tickets, SLAs, assignments and resolution"],
@@ -32,6 +34,14 @@ export default function App() {
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
+  const [selectedProject, setSelectedProject] = useState<Project | null>(null);
+  const [formDocs, setFormDocs] = useState<ProjectDocument[]>([]);
+  const [formName, setFormName] = useState("Main Form");
+  const [formTitle, setFormTitle] = useState("New form");
+  const [formDescription, setFormDescription] = useState("");
+  const [formFields, setFormFields] = useState<FormField[]>([]);
+  const [formRevision, setFormRevision] = useState<number | null>(null);
+  const [activeDocId, setActiveDocId] = useState<string | null>(null);
 
   const loadProjects = useCallback(async () => {
     try {
@@ -52,6 +62,43 @@ export default function App() {
   useEffect(() => {
     if (runtime) void loadProjects();
   }, [runtime, loadProjects]);
+
+
+  async function loadForms(project: Project) {
+    const docs = await invoke<ProjectDocument[]>("list_project_documents", { projectId: project.id, documentType: "form" });
+    setFormDocs(docs);
+    const doc = docs.find((item) => item.name === formName) ?? docs[0];
+    if (doc) {
+      const data = JSON.parse(doc.contentJson) as { title?: string; description?: string; fields?: FormField[] };
+      setFormName(doc.name); setFormTitle(data.title ?? doc.name); setFormDescription(data.description ?? "");
+      setFormFields(data.fields ?? []); setFormRevision(doc.revision); setActiveDocId(doc.id);
+    } else {
+      setFormRevision(null); setActiveDocId(null); setFormTitle(project.name + " form");
+      setFormDescription(""); setFormFields([{ id: crypto.randomUUID(), label: "Full name", fieldType: "text", required: true }]);
+    }
+  }
+  async function saveForm() {
+    if (!selectedProject) return;
+    setBusy(true); setError(""); setNotice("");
+    try {
+      const saved = await invoke<ProjectDocument>("save_project_document", {
+        projectId: selectedProject.id, documentType: "form", name: formName,
+        contentJson: JSON.stringify({ version: 1, title: formTitle, description: formDescription, fields: formFields }),
+        expectedRevision: formRevision,
+      });
+      setFormRevision(saved.revision); setActiveDocId(saved.id);
+      await loadForms(selectedProject); setNotice("Form saved locally.");
+    } catch (err) { setError(String(err)); }
+    finally { setBusy(false); }
+  }
+  function addField() {
+    setFormFields((items) => [...items, { id: crypto.randomUUID(), label: "New field", fieldType: "text", required: false }]);
+  }
+  function openSavedForm(doc: ProjectDocument) {
+    const data = JSON.parse(doc.contentJson) as { title?: string; description?: string; fields?: FormField[] };
+    setFormName(doc.name); setFormTitle(data.title ?? doc.name); setFormDescription(data.description ?? "");
+    setFormFields(data.fields ?? []); setFormRevision(doc.revision); setActiveDocId(doc.id);
+  }
 
   async function createProject(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -104,7 +151,7 @@ export default function App() {
             {notice && <div className="notice success" role="status">{notice}</div>}
             {error && <div className="notice error" role="alert">{error}</div>}
             <div className="applications-toolbar"><div><strong>{projects.length}</strong> {includeArchived ? "applications shown (including archived)" : "active applications"}</div><label className="archive-toggle"><input type="checkbox" checked={includeArchived} onChange={(e) => setIncludeArchived(e.target.checked)} /> Show archived</label></div>
-            {projects.length ? <div className="project-grid">{projects.map((project) => <article className="project-card" key={project.id}><div className="project-card-top"><span className="project-icon">▦</span><span className={project.status === "active" ? "project-status" : "project-status archived"}>{project.status}</span></div><h2>{project.name}</h2><p>{project.description || "No description provided."}</p><small>Updated {new Date(project.updatedAt).toLocaleString()}</small><div className="project-actions"><button type="button" disabled={busy || project.status !== "active"} onClick={() => void duplicateProject(project)}>Duplicate</button><button type="button" className="danger-action" disabled={busy || project.status !== "active"} onClick={() => void archiveProject(project)}>Archive</button></div></article>)}</div> : <div className="empty-state"><span>▦</span><h2>No applications yet</h2><p>Create your first application to start designing forms, data and workflows.</p><button className="primary-button" type="button" onClick={() => setShowCreate(true)} disabled={!isNative}>Create first application</button></div>}
+            {projects.length ? <div className="project-grid">{projects.map((project) => <article className="project-card" key={project.id}><div className="project-card-top"><span className="project-icon">▦</span><span className={project.status === "active" ? "project-status" : "project-status archived"}>{project.status}</span></div><h2>{project.name}</h2><p>{project.description || "No description provided."}</p><small>Updated {new Date(project.updatedAt).toLocaleString()}</small><div className="project-actions"><button type="button" disabled={busy || project.status !== "active"} onClick={() => { setSelectedProject(project); setActiveNav("Form designer"); void loadForms(project).catch((err) => setError(String(err))); }}>Open</button><button type="button" disabled={busy || project.status !== "active"} onClick={() => void duplicateProject(project)}>Duplicate</button><button type="button" className="danger-action" disabled={busy || project.status !== "active"} onClick={() => void archiveProject(project)}>Archive</button></div></article>)}</div> : <div className="empty-state"><span>▦</span><h2>No applications yet</h2><p>Create your first application to start designing forms, data and workflows.</p><button className="primary-button" type="button" onClick={() => setShowCreate(true)} disabled={!isNative}>Create first application</button></div>}
             {showCreate && <div className="modal-backdrop" role="presentation"><section className="create-modal" role="dialog" aria-modal="true" aria-labelledby="create-title"><div className="modal-heading"><div><p className="eyebrow">NEW WORKSPACE PROJECT</p><h2 id="create-title">Create application</h2></div><button className="modal-close" type="button" onClick={() => setShowCreate(false)} aria-label="Close">×</button></div><form onSubmit={createProject}><label>Application name<input autoFocus maxLength={80} required value={projectName} onChange={(e) => setProjectName(e.target.value)} placeholder="e.g. Water complaint management" /></label><label>Description <span>(optional)</span><textarea maxLength={500} rows={3} value={projectDescription} onChange={(e) => setProjectDescription(e.target.value)} placeholder="What will this application manage?" /></label><div className="modal-actions"><button type="button" className="secondary-button" onClick={() => setShowCreate(false)}>Cancel</button><button className="primary-button" type="submit" disabled={busy || !projectName.trim()}>{busy ? "Creating…" : "Create application"}</button></div></form></section></div>}
           </section>
         ) : (
