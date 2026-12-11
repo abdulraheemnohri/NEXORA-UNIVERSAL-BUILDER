@@ -42,3 +42,10 @@ test("data designer explains native storage boundary in browser preview", async 
   await expect(page.getByRole("button", { name: "Save data model" })).toBeDisabled();
   await expect(page.getByRole("heading", { name: "No application selected" })).toBeVisible();
 });
+
+test("data designer exposes relationship controls only after an application is selected", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Data designer" }).click();
+  await expect(page.getByRole("heading", { name: "No application selected" })).toBeVisible();
+  await expect(page.getByRole("button", { name: /Add relationship/ })).toHaveCount(0);
+});

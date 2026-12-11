@@ -7,6 +7,7 @@ type ProjectDocument = { id: string; projectId: string; documentType: string; na
 type FormField = { id: string; label: string; fieldType: string; required: boolean };
 type ModelField = { id: string; name: string; fieldType: string; required: boolean; unique: boolean };
 type ModelEntity = { id: string; name: string; fields: ModelField[] };
+type ModelRelationship = { id: string; fromEntityId: string; toEntityId: string; cardinality: "one-to-one" | "one-to-many" | "many-to-many" };
 
 const modules = [
   ["📣", "Complaint & service requests", "Tickets, SLAs, assignments and resolution"],
@@ -49,6 +50,7 @@ export default function App() {
   const [modelEntities, setModelEntities] = useState<ModelEntity[]>([{ id: crypto.randomUUID(), name: "Complaint", fields: [{ id: crypto.randomUUID(), name: "reference_number", fieldType: "text", required: true, unique: true }, { id: crypto.randomUUID(), name: "description", fieldType: "text", required: true, unique: false }] }]);
   const [modelRevision, setModelRevision] = useState<number | null>(null);
   const [activeModelId, setActiveModelId] = useState<string | null>(null);
+  const [modelRelationships, setModelRelationships] = useState<ModelRelationship[]>([]);
 
   const loadProjects = useCallback(async () => {
     try {
@@ -112,7 +114,7 @@ export default function App() {
     setModelDocs(docs);
     const doc = docs.find((item) => item.name === modelName) ?? docs[0];
     if (doc) {
-      const data = JSON.parse(doc.contentJson) as { entities?: ModelEntity[] };
+      const data = JSON.parse(doc.contentJson) as { entities?: ModelEntity[]; relationships?: ModelRelationship[] };
       setModelName(doc.name); setModelEntities(data.entities ?? []);
       setModelRevision(doc.revision); setActiveModelId(doc.id);
     } else {
@@ -244,7 +246,7 @@ export default function App() {
                 </div>)}
                 <button className="secondary-button" onClick={() => addModelField(entity.id)}>＋ Add field</button>
               </section>)}
-              <p className="workflow-note">Definitions are stored as versioned JSON documents. SQL table generation and relationship migration are not enabled yet.</p>
+              <section className="relationship-section"><div className="panel-heading"><div><h2>Relationships</h2><p>Connect entities and define their cardinality.</p></div><button className="secondary-button" onClick={addModelRelationship} disabled={modelEntities.length < 2}>＋ Add relationship</button></div>{modelRelationships.length === 0 && <p className="workflow-note">No relationships defined yet.</p>}{modelRelationships.map((relation) => <div className="relationship-row" key={relation.id}><select aria-label="Relationship source entity" value={relation.fromEntityId} onChange={(e) => setModelRelationships((items) => items.map((item) => item.id === relation.id ? {...item,fromEntityId:e.target.value} : item))}>{modelEntities.map((entity) => <option key={entity.id} value={entity.id}>{entity.name}</option>)}</select><span>→</span><select aria-label="Relationship target entity" value={relation.toEntityId} onChange={(e) => setModelRelationships((items) => items.map((item) => item.id === relation.id ? {...item,toEntityId:e.target.value} : item))}>{modelEntities.map((entity) => <option key={entity.id} value={entity.id}>{entity.name}</option>)}</select><select aria-label="Relationship cardinality" value={relation.cardinality} onChange={(e) => setModelRelationships((items) => items.map((item) => item.id === relation.id ? {...item,cardinality:e.target.value as ModelRelationship["cardinality"]} : item))}><option value="one-to-one">One to one</option><option value="one-to-many">One to many</option><option value="many-to-many">Many to many</option></select><button aria-label="Remove relationship" onClick={() => setModelRelationships((items) => items.filter((item) => item.id !== relation.id))}>×</button></div>)}</section><p className="workflow-note">Definitions are stored as versioned JSON documents. SQL table generation and relationship migration are not enabled yet.</p>
               <h2>Saved data models</h2>{modelDocs.map((doc) => <button className={activeModelId === doc.id ? "document-choice selected" : "document-choice"} key={doc.id} onClick={() => openSavedModel(doc)}>{doc.name} · revision {doc.revision}</button>)}
             </div>}
           </section>

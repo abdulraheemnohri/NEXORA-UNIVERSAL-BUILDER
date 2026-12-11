@@ -27,10 +27,12 @@ Last updated: 2026-12-11
 - [x] Added schema version 3 for project-scoped page, form, data-model, and workflow documents.
 - [x] Added typed native list/save/delete commands with JSON validation, 1 MB payload limit, project scoping, and optimistic revision checks.
 - [x] Added migration and persistence/security regression tests.
-- [x] Added project selection and a visual Form Designer with editable field labels, types, required flags, preview, saved-document selection, and revision-aware local save/reopen.\n- [ ] Add native desktop integration tests for persistence and conflict recovery.
+- [x] Added project selection and a visual Form Designer with editable field labels, types, required flags, preview, saved-document selection, and revision-aware local save/reopen.
+- [ ] Add native desktop integration tests for persistence and conflict recovery.
 
 ## Not yet implemented
-- [x] Form Designer UI connected to project-scoped document persistence.\n- [ ] Visual page, data-model, and workflow designers in the running app.
+- [x] Form Designer UI connected to project-scoped document persistence.
+- [ ] Visual page, data-model, and workflow designers in the running app.
 - [ ] Runtime schema compiler and generated-app renderer.
 - [ ] Full implementations of the 13 built-in modules.
 - [ ] Authentication, recovery, RBAC, and project isolation.
@@ -67,3 +69,7 @@ Last updated: 2026-12-11
 
 - [x] Added the first project-scoped Data Designer slice: entities, typed fields, required/unique flags, identifier validation, version-aware save/reopen, and browser-preview storage boundary.
 - [ ] Add relationship definitions, safe schema compilation, and generated runtime data access.
+
+- [x] Added entity relationship definitions (one-to-one, one-to-many, many-to-many) to versioned data-model documents.
+- [x] Added endpoint/cardinality validation and duplicate relationship detection before save.
+- [ ] Implement safe schema compilation and generated runtime data access; SQL execution remains disabled.
