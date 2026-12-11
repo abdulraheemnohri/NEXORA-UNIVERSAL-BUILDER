@@ -82,3 +82,13 @@ Last updated: 2026-12-11
 - [x] Added a read-only Rust SQL migration preview command; it validates entity/field identifiers, supported SQLite types, relationship endpoints and duplicate definitions.
 - [x] Added compiler regression tests for generated DDL and invalid model rejection.
 - [ ] Add transactional schema migration apply/rollback and runtime CRUD generation.
+
+
+## Transactional schema migration milestone
+- [x] Added schema version 4 with a project-scoped migration history ledger and unique migration checksum.
+- [x] Added an explicit native apply command; validated model SQL executes inside a SQLite transaction and is recorded in the same transaction.
+- [x] Migration apply is idempotent for the same project/model JSON checksum.
+- [x] Added transaction rollback and idempotency Rust regression tests.
+- [x] Added a saved-model-only Review & Apply UI with explicit confirmation and a migration history view.
+- [ ] Automatic rollback is not implemented; users are warned to back up before applying schema changes.
+- [ ] CI verification for this milestone is pending.

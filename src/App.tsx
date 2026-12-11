@@ -8,6 +8,7 @@ type FormField = { id: string; label: string; fieldType: string; required: boole
 type ModelField = { id: string; name: string; fieldType: string; required: boolean; unique: boolean };
 type ModelEntity = { id: string; name: string; fields: ModelField[] };
 type ModelRelationship = { id: string; fromEntityId: string; toEntityId: string; cardinality: "one-to-one" | "one-to-many" | "many-to-many" };
+type SchemaMigration = { migrationHash: string; sourceRevision: number; sqlText: string; appliedAt: string };
 
 const modules = [
   ["📣", "Complaint & service requests", "Tickets, SLAs, assignments and resolution"],
@@ -52,6 +53,7 @@ export default function App() {
   const [activeModelId, setActiveModelId] = useState<string | null>(null);
   const [modelRelationships, setModelRelationships] = useState<ModelRelationship[]>([]);
   const [migrationPreview, setMigrationPreview] = useState("");
+  const [schemaMigrations, setSchemaMigrations] = useState<SchemaMigration[]>([]);
 
   const loadProjects = useCallback(async () => {
     try {
@@ -113,6 +115,8 @@ export default function App() {
   async function loadModels(project: Project) {
     const docs = await invoke<ProjectDocument[]>("list_project_documents", { projectId: project.id, documentType: "data_model" });
     setModelDocs(docs);
+    const history = await invoke<SchemaMigration[]>("list_schema_migrations", { projectId: project.id });
+    setSchemaMigrations(history);
     const doc = docs.find((item) => item.name === modelName) ?? docs[0];
     if (doc) {
       const data = JSON.parse(doc.contentJson) as { entities?: ModelEntity[]; relationships?: ModelRelationship[] };
@@ -172,6 +176,37 @@ export default function App() {
     } catch (err) { setError(String(err)); setMigrationPreview(""); }
     finally { setBusy(false); }
   }
+
+  async function applyModelMigration() {
+    if (!selectedProject || modelRevision === null) {
+      setError("Save the data model before applying its schema migration.");
+      return;
+    }
+    if (!migrationPreview) {
+      setError("Generate and review the SQL preview before applying.");
+      return;
+    }
+    const approved = window.confirm(
+      "Apply this schema migration to the local database? This creates tables and relationships and cannot currently be automatically rolled back. Export a backup first."
+    );
+    if (!approved) return;
+    setBusy(true); setError(""); setNotice("");
+    try {
+      const migrationHash = await invoke<string>("apply_data_model_migration", {
+        projectId: selectedProject.id,
+        contentJson: JSON.stringify({ version: 1, entities: modelEntities, relationships: modelRelationships }),
+        sourceRevision: modelRevision,
+      });
+      const history = await invoke<SchemaMigration[]>("list_schema_migrations", { projectId: selectedProject.id });
+      setSchemaMigrations(history);
+      setNotice("Schema migration applied. ID: " + migrationHash.slice(0, 12));
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   function addModelRelationship() {
     if (modelEntities.length < 2) { setError("Add at least two entities before defining a relationship."); return; }
     setModelRelationships((items) => [...items, { id: crypto.randomUUID(), fromEntityId: modelEntities[0].id, toEntityId: modelEntities[1].id, cardinality: "one-to-many" }]);
@@ -266,7 +301,8 @@ export default function App() {
                 </div>)}
                 <button className="secondary-button" onClick={() => addModelField(entity.id)}>＋ Add field</button>
               </section>)}
-              <section className="relationship-section"><div className="panel-heading"><div><h2>Relationships</h2><p>Connect entities and define their cardinality.</p></div><button className="secondary-button" onClick={addModelRelationship} disabled={modelEntities.length < 2}>＋ Add relationship</button></div>{modelRelationships.length === 0 && <p className="workflow-note">No relationships defined yet.</p>}{modelRelationships.map((relation) => <div className="relationship-row" key={relation.id}><select aria-label="Relationship source entity" value={relation.fromEntityId} onChange={(e) => setModelRelationships((items) => items.map((item) => item.id === relation.id ? {...item,fromEntityId:e.target.value} : item))}>{modelEntities.map((entity) => <option key={entity.id} value={entity.id}>{entity.name}</option>)}</select><span>→</span><select aria-label="Relationship target entity" value={relation.toEntityId} onChange={(e) => setModelRelationships((items) => items.map((item) => item.id === relation.id ? {...item,toEntityId:e.target.value} : item))}>{modelEntities.map((entity) => <option key={entity.id} value={entity.id}>{entity.name}</option>)}</select><select aria-label="Relationship cardinality" value={relation.cardinality} onChange={(e) => setModelRelationships((items) => items.map((item) => item.id === relation.id ? {...item,cardinality:e.target.value as ModelRelationship["cardinality"]} : item))}><option value="one-to-one">One to one</option><option value="one-to-many">One to many</option><option value="many-to-many">Many to many</option></select><button aria-label="Remove relationship" onClick={() => setModelRelationships((items) => items.filter((item) => item.id !== relation.id))}>×</button></div>)}</section><p className="workflow-note">Definitions are stored as versioned JSON documents. SQL preview is read-only; no tables are created or modified.</p>{migrationPreview && <section className="migration-preview"><div className="panel-heading"><h2>Generated SQL preview</h2><button className="quiet-button" onClick={() => setMigrationPreview("")}>Clear</button></div><pre>{migrationPreview}</pre></section>}
+              <section className="relationship-section"><div className="panel-heading"><div><h2>Relationships</h2><p>Connect entities and define their cardinality.</p></div><button className="secondary-button" onClick={addModelRelationship} disabled={modelEntities.length < 2}>＋ Add relationship</button></div>{modelRelationships.length === 0 && <p className="workflow-note">No relationships defined yet.</p>}{modelRelationships.map((relation) => <div className="relationship-row" key={relation.id}><select aria-label="Relationship source entity" value={relation.fromEntityId} onChange={(e) => setModelRelationships((items) => items.map((item) => item.id === relation.id ? {...item,fromEntityId:e.target.value} : item))}>{modelEntities.map((entity) => <option key={entity.id} value={entity.id}>{entity.name}</option>)}</select><span>→</span><select aria-label="Relationship target entity" value={relation.toEntityId} onChange={(e) => setModelRelationships((items) => items.map((item) => item.id === relation.id ? {...item,toEntityId:e.target.value} : item))}>{modelEntities.map((entity) => <option key={entity.id} value={entity.id}>{entity.name}</option>)}</select><select aria-label="Relationship cardinality" value={relation.cardinality} onChange={(e) => setModelRelationships((items) => items.map((item) => item.id === relation.id ? {...item,cardinality:e.target.value as ModelRelationship["cardinality"]} : item))}><option value="one-to-one">One to one</option><option value="one-to-many">One to many</option><option value="many-to-many">Many to many</option></select><button aria-label="Remove relationship" onClick={() => setModelRelationships((items) => items.filter((item) => item.id !== relation.id))}>×</button></div>)}</section><p className="workflow-note">Definitions are stored as versioned JSON documents. SQL preview is read-only; no tables are created or modified.</p>{migrationPreview && <section className="migration-preview"><div className="panel-heading"><h2>Generated SQL preview</h2><div className="model-actions"><button className="quiet-button" onClick={() => setMigrationPreview("")}>Clear</button><button className="primary-button" onClick={() => void applyModelMigration()} disabled={!isNative || busy || modelRevision === null}>Review & apply migration</button></div></div><p className="workflow-note">Applying changes requires a saved model and explicit confirmation. Automatic rollback is not yet available; create a backup first.</p><pre>{migrationPreview}</pre></section>}
+              <section className="migration-history"><div className="panel-heading"><h2>Migration history</h2><span>{schemaMigrations.length} applied</span></div>{schemaMigrations.length === 0 ? <p className="workflow-note">No schema migrations have been applied to this application.</p> : schemaMigrations.map((migration) => <article className="migration-history-row" key={migration.migrationHash}><div><strong>{migration.migrationHash.slice(0, 16)}</strong><small>Model revision {migration.sourceRevision} · {new Date(migration.appliedAt).toLocaleString()}</small></div><span className="project-status">Applied</span></article>)}</section>
               <h2>Saved data models</h2>{modelDocs.map((doc) => <button className={activeModelId === doc.id ? "document-choice selected" : "document-choice"} key={doc.id} onClick={() => openSavedModel(doc)}>{doc.name} · revision {doc.revision}</button>)}
             </div>}
           </section>
