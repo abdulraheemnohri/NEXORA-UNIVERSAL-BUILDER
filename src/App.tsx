@@ -163,6 +163,11 @@ export default function App() {
   function addModelField(entityId: string) {
     setModelEntities((items) => items.map((entity) => entity.id === entityId ? { ...entity, fields: [...entity.fields, { id: crypto.randomUUID(), name: "new_field", fieldType: "text", required: false, unique: false }] } : entity));
   }
+  function addModelRelationship() {
+    if (modelEntities.length < 2) { setError("Add at least two entities before defining a relationship."); return; }
+    setModelRelationships((items) => [...items, { id: crypto.randomUUID(), fromEntityId: modelEntities[0].id, toEntityId: modelEntities[1].id, cardinality: "one-to-many" }]);
+    setError("");
+  }
 
   async function createProject(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -242,7 +247,7 @@ export default function App() {
               <label className="editor-label">Model document name<input value={modelName} onChange={(e) => setModelName(e.target.value)} maxLength={120} disabled={modelRevision !== null}/></label>
               <div className="panel-heading"><h2>Entities & fields</h2><button className="secondary-button" onClick={addEntity}>＋ Add entity</button></div>
               {modelEntities.map((entity) => <section className="entity-card" key={entity.id}>
-                <div className="entity-heading"><label className="editor-label">Entity name<input aria-label="Entity name" value={entity.name} onChange={(e) => setModelEntities((items) => items.map((item) => item.id === entity.id ? {...item,name:e.target.value} : item))}/></label><button className="danger-action" onClick={() => setModelEntities((items) => items.filter((item) => item.id !== entity.id))}>Remove entity</button></div>
+                <div className="entity-heading"><label className="editor-label">Entity name<input aria-label="Entity name" value={entity.name} onChange={(e) => setModelEntities((items) => items.map((item) => item.id === entity.id ? {...item,name:e.target.value} : item))}/></label><button className="danger-action" onClick={() => { setModelEntities((items) => items.filter((item) => item.id !== entity.id)); setModelRelationships((items) => items.filter((relation) => relation.fromEntityId !== entity.id && relation.toEntityId !== entity.id)); }}>Remove entity</button></div>
                 {entity.fields.map((field) => <div className="model-field-row" key={field.id}>
                   <input aria-label="Field name" value={field.name} onChange={(e) => setModelEntities((items) => items.map((item) => item.id === entity.id ? {...item,fields:item.fields.map((f) => f.id === field.id ? {...f,name:e.target.value} : f)} : item))}/>
                   <select aria-label="Field data type" value={field.fieldType} onChange={(e) => setModelEntities((items) => items.map((item) => item.id === entity.id ? {...item,fields:item.fields.map((f) => f.id === field.id ? {...f,fieldType:e.target.value} : f)} : item))}><option value="text">Text</option><option value="integer">Integer</option><option value="decimal">Decimal</option><option value="boolean">Boolean</option><option value="date">Date</option><option value="datetime">Date & time</option><option value="json">JSON</option></select>

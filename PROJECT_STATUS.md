@@ -32,7 +32,7 @@ Last updated: 2026-12-11
 
 ## Not yet implemented
 - [x] Form Designer UI connected to project-scoped document persistence.
-- [ ] Visual page, data-model, and workflow designers in the running app.
+- [x] Visual Data Designer in the running app with persisted entity and relationship definitions.\n- [ ] Visual page and workflow designers in the running app.
 - [ ] Runtime schema compiler and generated-app renderer.
 - [ ] Full implementations of the 13 built-in modules.
 - [ ] Authentication, recovery, RBAC, and project isolation.
@@ -68,7 +68,7 @@ Last updated: 2026-12-11
 5. Continue with the data model designer and workflow engine.
 
 - [x] Added the first project-scoped Data Designer slice: entities, typed fields, required/unique flags, identifier validation, version-aware save/reopen, and browser-preview storage boundary.
-- [ ] Add relationship definitions, safe schema compilation, and generated runtime data access.
+- [x] Add relationship definitions and validation to the visual Data Designer.\n- [ ] Add safe schema compilation and generated runtime data access.
 
 - [x] Added entity relationship definitions (one-to-one, one-to-many, many-to-many) to versioned data-model documents.
 - [x] Added endpoint/cardinality validation and duplicate relationship detection before save.
