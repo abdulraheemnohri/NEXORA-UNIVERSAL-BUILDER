@@ -898,7 +898,10 @@ mod tests {
     fn schema_migration_failure_rolls_back_without_history_entry() {
         let mut connection = migrated_database();
         connection
-            .execute("INSERT INTO projects (id, name) VALUES ('p1', 'Project One')", [])
+            .execute(
+                "INSERT INTO projects (id, name) VALUES ('p1', 'Project One')",
+                [],
+            )
             .expect("insert project");
         let model = serde_json::json!({
             "entities": [
@@ -923,7 +926,11 @@ mod tests {
             .expect("new table lookup");
         assert!(!created);
         let history_count: i64 = connection
-            .query_row("SELECT COUNT(*) FROM schema_migrations WHERE project_id='p1'", [], |row| row.get(0))
+            .query_row(
+                "SELECT COUNT(*) FROM schema_migrations WHERE project_id='p1'",
+                [],
+                |row| row.get(0),
+            )
             .expect("history count");
         assert_eq!(history_count, 0);
     }
