@@ -5,6 +5,8 @@ type RuntimeStatus = { appVersion: string; platform: string; database: string; o
 type Project = { id: string; name: string; description: string; status: "active" | "archived"; createdAt: string; updatedAt: string };
 type ProjectDocument = { id: string; projectId: string; documentType: string; name: string; contentJson: string; revision: number; createdAt: string; updatedAt: string };
 type FormField = { id: string; label: string; fieldType: string; required: boolean };
+type ModelField = { id: string; name: string; fieldType: string; required: boolean; unique: boolean };
+type ModelEntity = { id: string; name: string; fields: ModelField[] };
 
 const modules = [
   ["📣", "Complaint & service requests", "Tickets, SLAs, assignments and resolution"],
@@ -42,6 +44,11 @@ export default function App() {
   const [formFields, setFormFields] = useState<FormField[]>([]);
   const [formRevision, setFormRevision] = useState<number | null>(null);
   const [activeDocId, setActiveDocId] = useState<string | null>(null);
+  const [modelDocs, setModelDocs] = useState<ProjectDocument[]>([]);
+  const [modelName, setModelName] = useState("Main data model");
+  const [modelEntities, setModelEntities] = useState<ModelEntity[]>([{ id: crypto.randomUUID(), name: "Complaint", fields: [{ id: crypto.randomUUID(), name: "reference_number", fieldType: "text", required: true, unique: true }, { id: crypto.randomUUID(), name: "description", fieldType: "text", required: true, unique: false }] }]);
+  const [modelRevision, setModelRevision] = useState<number | null>(null);
+  const [activeModelId, setActiveModelId] = useState<string | null>(null);
 
   const loadProjects = useCallback(async () => {
     try {
@@ -100,6 +107,55 @@ export default function App() {
     setFormFields(data.fields ?? []); setFormRevision(doc.revision); setActiveDocId(doc.id);
   }
 
+  async function loadModels(project: Project) {
+    const docs = await invoke<ProjectDocument[]>("list_project_documents", { projectId: project.id, documentType: "data_model" });
+    setModelDocs(docs);
+    const doc = docs.find((item) => item.name === modelName) ?? docs[0];
+    if (doc) {
+      const data = JSON.parse(doc.contentJson) as { entities?: ModelEntity[] };
+      setModelName(doc.name); setModelEntities(data.entities ?? []);
+      setModelRevision(doc.revision); setActiveModelId(doc.id);
+    } else {
+      setModelRevision(null); setActiveModelId(null);
+    }
+  }
+  async function saveModel() {
+    if (!selectedProject) return;
+    const identifier = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
+    const entityNames = modelEntities.map((entity) => entity.name.trim().toLowerCase());
+    if (modelEntities.some((entity) => !identifier.test(entity.name.trim())) || new Set(entityNames).size !== entityNames.length) {
+      setError("Entity names must be unique identifiers (letters, numbers and underscores; start with a letter)."); return;
+    }
+    for (const entity of modelEntities) {
+      const names = entity.fields.map((field) => field.name.trim().toLowerCase());
+      if (entity.fields.some((field) => !identifier.test(field.name.trim())) || new Set(names).size !== names.length) {
+        setError("Field names in each entity must be unique identifiers."); return;
+      }
+    }
+    setBusy(true); setError(""); setNotice("");
+    try {
+      const saved = await invoke<ProjectDocument>("save_project_document", {
+        projectId: selectedProject.id, documentType: "data_model", name: modelName,
+        contentJson: JSON.stringify({ version: 1, entities: modelEntities }),
+        expectedRevision: modelRevision,
+      });
+      setModelRevision(saved.revision); setActiveModelId(saved.id);
+      await loadModels(selectedProject); setNotice("Data model saved locally.");
+    } catch (err) { setError(String(err)); }
+    finally { setBusy(false); }
+  }
+  function openSavedModel(doc: ProjectDocument) {
+    const data = JSON.parse(doc.contentJson) as { entities?: ModelEntity[] };
+    setModelName(doc.name); setModelEntities(data.entities ?? []);
+    setModelRevision(doc.revision); setActiveModelId(doc.id);
+  }
+  function addEntity() {
+    setModelEntities((items) => [...items, { id: crypto.randomUUID(), name: "NewEntity", fields: [{ id: crypto.randomUUID(), name: "id", fieldType: "text", required: true, unique: true }] }]);
+  }
+  function addModelField(entityId: string) {
+    setModelEntities((items) => items.map((entity) => entity.id === entityId ? { ...entity, fields: [...entity.fields, { id: crypto.randomUUID(), name: "new_field", fieldType: "text", required: false, unique: false }] } : entity));
+  }
+
   async function createProject(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setBusy(true); setError(""); setNotice("");
@@ -138,7 +194,7 @@ export default function App() {
         <div className="workspace-switcher"><small>LOCAL WORKSPACE</small><strong>My Applications <span>⌄</span></strong></div>
         <p className="nav-label">WORKSPACE</p>
         <nav aria-label="Main navigation">
-          {navigation.map((item, index) => <button className={activeNav === item ? "nav-item active" : "nav-item"} key={item} onClick={() => setActiveNav(item)} type="button"><span className="nav-glyph">{["◈", "▦", "▤", "◫", "▧", "▥", "⌘", "▣", "♙", "⇄", "◷", "⚙"][index]}</span>{item}</button>)}
+          {navigation.map((item, index) => <button className={activeNav === item ? "nav-item active" : "nav-item"} key={item} onClick={() => { setActiveNav(item); if (item === "Data designer" && selectedProject) void loadModels(selectedProject).catch((err) => setError(String(err))); }} type="button"><span className="nav-glyph">{["◈", "▦", "▤", "◫", "▧", "▥", "⌘", "▣", "♙", "⇄", "◷", "⚙"][index]}</span>{item}</button>)}
         </nav>
         <div className="sidebar-footer"><span className="status-dot" /><strong>{isNative ? "OFFLINE READY" : "LOCAL PREVIEW"}</strong><small>{runtime?.platform ?? "Browser preview"}</small></div>
       </aside>
@@ -159,13 +215,37 @@ export default function App() {
             <div className="welcome-row"><div><p className="eyebrow">DESIGN / FORMS</p><h1>Form designer</h1><p className="subtitle">{selectedProject ? selectedProject.name : "Choose an application first."}</p></div><button className="primary-button" onClick={() => void saveForm()} disabled={!isNative || !selectedProject || busy}>Save form</button></div>
             {!isNative && <div className="notice warning">Form storage requires the Tauri desktop app. Browser preview is read-only.</div>}
             {!selectedProject ? <div className="empty-state"><h2>No application selected</h2><button className="primary-button" onClick={() => setActiveNav("Applications")}>Go to applications</button></div> : <div className="panel form-editor">
-              <label className="editor-label">Document name<input value={formName} onChange={(e) => setFormName(e.target.value)} maxLength={120}/></label>
+              <label className="editor-label">Document name<input value={formName} onChange={(e) => setFormName(e.target.value)} maxLength={120} disabled={formRevision !== null}/></label>
               <label className="editor-label">Form title<input value={formTitle} onChange={(e) => setFormTitle(e.target.value)}/></label>
               <label className="editor-label">Description<textarea value={formDescription} onChange={(e) => setFormDescription(e.target.value)} rows={2}/></label>
               <div className="panel-heading"><h2>Form fields</h2><button className="secondary-button" onClick={addField}>＋ Add field</button></div>
               {formFields.map((field, index) => <div className="field-row" key={field.id}><input aria-label={"Field "+(index+1)+" label"} value={field.label} onChange={(e) => setFormFields((items) => items.map((f) => f.id === field.id ? {...f,label:e.target.value} : f))}/><select aria-label={"Field "+(index+1)+" type"} value={field.fieldType} onChange={(e) => setFormFields((items) => items.map((f) => f.id === field.id ? {...f,fieldType:e.target.value} : f))}><option value="text">Text</option><option value="email">Email</option><option value="number">Number</option><option value="date">Date</option><option value="textarea">Long text</option><option value="select">Select</option></select><label><input type="checkbox" checked={field.required} onChange={(e) => setFormFields((items) => items.map((f) => f.id === field.id ? {...f,required:e.target.checked} : f))}/> Required</label><button aria-label={"Remove field "+(index+1)} onClick={() => setFormFields((items) => items.filter((f) => f.id !== field.id))}>×</button></div>)}
               <div className="form-preview"><h2>{formTitle}</h2><p>{formDescription}</p>{formFields.map((field) => <label key={field.id}>{field.label}{field.required ? " *" : ""}<input disabled placeholder={field.fieldType+" preview"}/></label>)}</div>
               <h2>Saved forms</h2>{formDocs.map((doc) => <button className={activeDocId === doc.id ? "document-choice selected" : "document-choice"} key={doc.id} onClick={() => openSavedForm(doc)}>{doc.name} · revision {doc.revision}</button>)}
+            </div>}
+          </section>
+        ) : activeNav === "Data designer" ? (
+          <section className="applications-view">
+            <div className="welcome-row"><div><p className="eyebrow">DESIGN / DATA MODELS</p><h1>Data designer</h1><p className="subtitle">{selectedProject ? selectedProject.name : "Choose an application first."}</p></div><button className="primary-button" onClick={() => void saveModel()} disabled={!isNative || !selectedProject || busy}>Save data model</button></div>
+            {!isNative && <div className="notice warning">Data model storage requires the Tauri desktop app. Browser preview is read-only.</div>}
+            {notice && <div className="notice success" role="status">{notice}</div>}
+            {error && <div className="notice error" role="alert">{error}</div>}
+            {!selectedProject ? <div className="empty-state"><h2>No application selected</h2><button className="primary-button" onClick={() => setActiveNav("Applications")}>Go to applications</button></div> : <div className="panel model-editor">
+              <label className="editor-label">Model document name<input value={modelName} onChange={(e) => setModelName(e.target.value)} maxLength={120} disabled={modelRevision !== null}/></label>
+              <div className="panel-heading"><h2>Entities & fields</h2><button className="secondary-button" onClick={addEntity}>＋ Add entity</button></div>
+              {modelEntities.map((entity) => <section className="entity-card" key={entity.id}>
+                <div className="entity-heading"><label className="editor-label">Entity name<input aria-label="Entity name" value={entity.name} onChange={(e) => setModelEntities((items) => items.map((item) => item.id === entity.id ? {...item,name:e.target.value} : item))}/></label><button className="danger-action" onClick={() => setModelEntities((items) => items.filter((item) => item.id !== entity.id))}>Remove entity</button></div>
+                {entity.fields.map((field) => <div className="model-field-row" key={field.id}>
+                  <input aria-label="Field name" value={field.name} onChange={(e) => setModelEntities((items) => items.map((item) => item.id === entity.id ? {...item,fields:item.fields.map((f) => f.id === field.id ? {...f,name:e.target.value} : f)} : item))}/>
+                  <select aria-label="Field data type" value={field.fieldType} onChange={(e) => setModelEntities((items) => items.map((item) => item.id === entity.id ? {...item,fields:item.fields.map((f) => f.id === field.id ? {...f,fieldType:e.target.value} : f)} : item))}><option value="text">Text</option><option value="integer">Integer</option><option value="decimal">Decimal</option><option value="boolean">Boolean</option><option value="date">Date</option><option value="datetime">Date & time</option><option value="json">JSON</option></select>
+                  <label><input type="checkbox" checked={field.required} onChange={(e) => setModelEntities((items) => items.map((item) => item.id === entity.id ? {...item,fields:item.fields.map((f) => f.id === field.id ? {...f,required:e.target.checked} : f)} : item))}/> Required</label>
+                  <label><input type="checkbox" checked={field.unique} onChange={(e) => setModelEntities((items) => items.map((item) => item.id === entity.id ? {...item,fields:item.fields.map((f) => f.id === field.id ? {...f,unique:e.target.checked} : f)} : item))}/> Unique</label>
+                  <button aria-label="Remove model field" onClick={() => setModelEntities((items) => items.map((item) => item.id === entity.id ? {...item,fields:item.fields.filter((f) => f.id !== field.id)} : item))}>×</button>
+                </div>)}
+                <button className="secondary-button" onClick={() => addModelField(entity.id)}>＋ Add field</button>
+              </section>)}
+              <p className="workflow-note">Definitions are stored as versioned JSON documents. SQL table generation and relationship migration are not enabled yet.</p>
+              <h2>Saved data models</h2>{modelDocs.map((doc) => <button className={activeModelId === doc.id ? "document-choice selected" : "document-choice"} key={doc.id} onClick={() => openSavedModel(doc)}>{doc.name} · revision {doc.revision}</button>)}
             </div>}
           </section>
         ) : (

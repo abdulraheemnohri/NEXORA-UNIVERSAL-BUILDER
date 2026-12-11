@@ -64,3 +64,6 @@ Last updated: 2026-12-11
 3. Add project open/selection and project-scoped design state.
 4. Implement the Form Designer with save/reopen and validation tests.
 5. Continue with the data model designer and workflow engine.
+
+- [x] Added the first project-scoped Data Designer slice: entities, typed fields, required/unique flags, identifier validation, version-aware save/reopen, and browser-preview storage boundary.
+- [ ] Add relationship definitions, safe schema compilation, and generated runtime data access.
