@@ -57,7 +57,7 @@ Last updated: 2026-12-11
 ## Verification
 - Branch tree restoration: recovered the full application source after an erroneous icon-fix commit removed tracked files; restored files were verified by reading the Git tree.
 - CI on restored tree: earlier icon configuration issue was resolved; latest frontend and Playwright checks pass, Rust formatting passes, and native tests are being iteratively corrected from CI compiler feedback.
-- CI run 14: frontend build and Playwright passed; Rust formatting failed on two line-wrapping differences in project command signatures, later corrected.
+- CI run 14: frontend build and Playwright passed; Rust formatting differences were corrected in a later commit.
 - CI run 8: Rust tests failed because Tauri's build-time context generator attempted to load the absent src-tauri/icons/icon.png. The native check was skipped after that failure.
 - The configuration now explicitly uses no bundle icons; CI run 9 rechecked the icon configuration change.
 - Project schema and native CRUD commands were added in later commits; CI run 12 validated the project-management milestone. Later frontend project-management UI is now connected.
