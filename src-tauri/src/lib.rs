@@ -1,7 +1,7 @@
 use std::fs;
 use std::sync::Mutex;
 
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{params, params_from_iter, types::{Value as SqlValue, ValueRef}, Connection, OptionalExtension};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use tauri::{Manager, State};
@@ -703,6 +703,245 @@ fn list_schema_migrations(
         .map_err(|error| format!("Could not read migration history row: {error}"))
 }
 
+
+
+fn applied_model_entity(
+    connection: &Connection,
+    project_id: &str,
+    entity_id: &str,
+) -> Result<(String, Vec<serde_json::Value>), String> {
+    let model_json: String = connection
+        .query_row(
+            "SELECT model_json FROM schema_migrations WHERE project_id = ?1 ORDER BY id DESC LIMIT 1",
+            [project_id],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(|error| format!("Could not load applied data model: {error}"))?
+        .ok_or_else(|| "Apply a data model migration before using runtime records".to_string())?;
+    compile_data_model_sql(&model_json)?;
+    let model: serde_json::Value = serde_json::from_str(&model_json)
+        .map_err(|error| format!("Applied data model is invalid: {error}"))?;
+    let entity = model
+        .get("entities")
+        .and_then(serde_json::Value::as_array)
+        .and_then(|entities| entities.iter().find(|entity| {
+            entity.get("id").and_then(serde_json::Value::as_str) == Some(entity_id)
+        }))
+        .ok_or_else(|| "Entity is not part of the latest applied data model".to_string())?;
+    let table = entity.get("name")
+        .and_then(serde_json::Value::as_str)
+        .ok_or_else(|| "Applied entity has no valid table name".to_string())?
+        .to_string();
+    let fields = entity.get("fields")
+        .and_then(serde_json::Value::as_array)
+        .cloned()
+        .ok_or_else(|| "Applied entity has no field definitions".to_string())?;
+    Ok((table, fields))
+}
+
+fn record_values(
+    fields: &[serde_json::Value],
+    values: &serde_json::Value,
+) -> Result<Vec<(String, SqlValue)>, String> {
+    let object = values.as_object()
+        .ok_or_else(|| "Record values must be a JSON object".to_string())?;
+    if object.len() > fields.len() {
+        return Err("Record contains fields not defined in the applied data model".to_string());
+    }
+    let mut result = Vec::new();
+    for (name, value) in object {
+        let field = fields.iter().find(|field| {
+            field.get("name").and_then(serde_json::Value::as_str) == Some(name.as_str())
+        }).ok_or_else(|| format!("Unknown field: {name}"))?;
+        let field_type = field.get("fieldType")
+            .and_then(serde_json::Value::as_str)
+            .ok_or_else(|| format!("Field {name} has no data type"))?;
+        let sql_value = if value.is_null() {
+            SqlValue::Null
+        } else {
+            match field_type {
+                "text" | "date" | "datetime" => SqlValue::Text(
+                    value.as_str().ok_or_else(|| format!("Field {name} must be a string"))?.to_string()
+                ),
+                "integer" => SqlValue::Integer(
+                    value.as_i64().ok_or_else(|| format!("Field {name} must be an integer"))?
+                ),
+                "decimal" => SqlValue::Real(
+                    value.as_f64().ok_or_else(|| format!("Field {name} must be a number"))?
+                ),
+                "boolean" => SqlValue::Integer(
+                    if value.as_bool().ok_or_else(|| format!("Field {name} must be true or false"))? { 1 } else { 0 }
+                ),
+                "json" => SqlValue::Text(
+                    serde_json::to_string(value).map_err(|error| format!("Could not encode field {name}: {error}"))?
+                ),
+                _ => return Err(format!("Unsupported field type for {name}")),
+            }
+        };
+        result.push((name.clone(), sql_value));
+    }
+    Ok(result)
+}
+
+fn create_runtime_record(
+    connection: &Connection,
+    project_id: &str,
+    entity_id: &str,
+    values: &serde_json::Value,
+) -> Result<String, String> {
+    let project_active: bool = connection.query_row(
+        "SELECT EXISTS(SELECT 1 FROM projects WHERE id = ?1 AND status = 'active')",
+        [project_id],
+        |row| row.get(0),
+    ).map_err(|error| format!("Could not validate project: {error}"))?;
+    if !project_active { return Err("Active project was not found".to_string()); }
+    let (table, fields) = applied_model_entity(connection, project_id, entity_id)?;
+    let values = record_values(&fields, values)?;
+    let mut columns = vec!["\"id\"".to_string()];
+    let mut placeholders = vec!("lower(hex(randomblob(16)))".to_string());
+    let mut parameters = Vec::new();
+    for (name, value) in values {
+        columns.push(sql_quote(&name));
+        placeholders.push("?".to_string());
+        parameters.push(value);
+    }
+    let sql = format!(
+        "INSERT INTO {} ({}) VALUES ({})",
+        sql_quote(&table),
+        columns.join(", "),
+        placeholders.join(", ")
+    );
+    connection.execute(&sql, params_from_iter(parameters.iter()))
+        .map_err(|error| format!("Could not create record: {error}"))?;
+    connection.query_row(
+        &format!("SELECT id FROM {} WHERE rowid = last_insert_rowid()", sql_quote(&table)),
+        [],
+        |row| row.get(0),
+    ).map_err(|error| format!("Record was created but could not be loaded: {error}"))
+}
+
+fn list_runtime_records(
+    connection: &Connection,
+    project_id: &str,
+    entity_id: &str,
+    limit: i64,
+    offset: i64,
+) -> Result<Vec<serde_json::Value>, String> {
+    let (table, _) = applied_model_entity(connection, project_id, entity_id)?;
+    let limit = limit.clamp(1, 500);
+    let offset = offset.max(0);
+    let sql = format!("SELECT * FROM {} ORDER BY rowid DESC LIMIT ?1 OFFSET ?2", sql_quote(&table));
+    let mut statement = connection.prepare(&sql)
+        .map_err(|error| format!("Could not prepare record query: {error}"))?;
+    let column_names = statement.column_names().iter().map(|name| name.to_string()).collect::<Vec<_>>();
+    let rows = statement.query_map(params![limit, offset], |row| {
+        let mut object = serde_json::Map::new();
+        for (index, name) in column_names.iter().enumerate() {
+            let value = match row.get_ref(index)? {
+                ValueRef::Null => serde_json::Value::Null,
+                ValueRef::Integer(value) => serde_json::Value::from(value),
+                ValueRef::Real(value) => serde_json::Value::from(value),
+                ValueRef::Text(value) => serde_json::Value::String(String::from_utf8_lossy(value).into_owned()),
+                ValueRef::Blob(value) => serde_json::Value::String(format!("[{} bytes]", value.len())),
+            };
+            object.insert(name.clone(), value);
+        }
+        Ok(serde_json::Value::Object(object))
+    }).map_err(|error| format!("Could not query records: {error}"))?;
+    rows.collect::<Result<Vec<_>, _>>()
+        .map_err(|error| format!("Could not read record: {error}"))
+}
+
+fn update_runtime_record(
+    connection: &Connection,
+    project_id: &str,
+    entity_id: &str,
+    record_id: &str,
+    values: &serde_json::Value,
+) -> Result<(), String> {
+    let (table, fields) = applied_model_entity(connection, project_id, entity_id)?;
+    let values = record_values(&fields, values)?;
+    if values.is_empty() { return Err("Provide at least one field to update".to_string()); }
+    let assignments = values.iter().map(|(name, _)| format!("{} = ?", sql_quote(name))).collect::<Vec<_>>();
+    let mut parameters = values.into_iter().map(|(_, value)| value).collect::<Vec<_>>();
+    parameters.push(SqlValue::Text(record_id.to_string()));
+    let sql = format!(
+        "UPDATE {} SET {} WHERE \"id\" = ?",
+        sql_quote(&table),
+        assignments.join(", ")
+    );
+    let changed = connection.execute(&sql, params_from_iter(parameters.iter()))
+        .map_err(|error| format!("Could not update record: {error}"))?;
+    if changed == 0 { return Err("Record was not found".to_string()); }
+    Ok(())
+}
+
+fn delete_runtime_record(
+    connection: &Connection,
+    project_id: &str,
+    entity_id: &str,
+    record_id: &str,
+) -> Result<(), String> {
+    let (table, _) = applied_model_entity(connection, project_id, entity_id)?;
+    let changed = connection.execute(
+        &format!("DELETE FROM {} WHERE \"id\" = ?1", sql_quote(&table)),
+        [record_id],
+    ).map_err(|error| format!("Could not delete record: {error}"))?;
+    if changed == 0 { return Err("Record was not found".to_string()); }
+    Ok(())
+}
+
+#[tauri::command]
+fn create_runtime_record_command(
+    state: State<'_, DatabaseState>,
+    project_id: String,
+    entity_id: String,
+    values: serde_json::Value,
+) -> Result<String, String> {
+    let connection = state.connection.lock()
+        .map_err(|_| "Local database lock is unavailable".to_string())?;
+    create_runtime_record(&connection, &project_id, &entity_id, &values)
+}
+
+#[tauri::command]
+fn list_runtime_records_command(
+    state: State<'_, DatabaseState>,
+    project_id: String,
+    entity_id: String,
+    limit: Option<i64>,
+    offset: Option<i64>,
+) -> Result<Vec<serde_json::Value>, String> {
+    let connection = state.connection.lock()
+        .map_err(|_| "Local database lock is unavailable".to_string())?;
+    list_runtime_records(&connection, &project_id, &entity_id, limit.unwrap_or(100), offset.unwrap_or(0))
+}
+
+#[tauri::command]
+fn update_runtime_record_command(
+    state: State<'_, DatabaseState>,
+    project_id: String,
+    entity_id: String,
+    record_id: String,
+    values: serde_json::Value,
+) -> Result<(), String> {
+    let connection = state.connection.lock()
+        .map_err(|_| "Local database lock is unavailable".to_string())?;
+    update_runtime_record(&connection, &project_id, &entity_id, &record_id, &values)
+}
+
+#[tauri::command]
+fn delete_runtime_record_command(
+    state: State<'_, DatabaseState>,
+    project_id: String,
+    entity_id: String,
+    record_id: String,
+) -> Result<(), String> {
+    let connection = state.connection.lock()
+        .map_err(|_| "Local database lock is unavailable".to_string())?;
+    delete_runtime_record(&connection, &project_id, &entity_id, &record_id)
+}
+
 #[tauri::command]
 fn preview_data_model_migration(content_json: String) -> Result<String, String> {
     if content_json.len() > 1_000_000 {
@@ -744,7 +983,11 @@ pub fn run() {
             delete_project_document,
             preview_data_model_migration,
             apply_data_model_migration,
-            list_schema_migrations
+            list_schema_migrations,
+            create_runtime_record_command,
+            list_runtime_records_command,
+            update_runtime_record_command,
+            delete_runtime_record_command
         ])
         .run(tauri::generate_context!())
         .expect("NEXORA desktop runtime failed");
@@ -933,6 +1176,55 @@ mod tests {
             )
             .expect("history count");
         assert_eq!(history_count, 0);
+    }
+
+
+    #[test]
+    fn runtime_crud_uses_applied_model_and_parameterized_values() {
+        let mut connection = migrated_database();
+        connection.execute("INSERT INTO projects (id, name) VALUES ('p1', 'Project One')", []).expect("project");
+        let model = serde_json::json!({
+            "entities": [{
+                "id":"customer", "name":"Customer",
+                "fields":[
+                    {"name":"full_name","fieldType":"text","required":true,"unique":false},
+                    {"name":"age","fieldType":"integer","required":false,"unique":false},
+                    {"name":"active","fieldType":"boolean","required":false,"unique":false}
+                ]
+            }],
+            "relationships": []
+        });
+        apply_data_model_migration_to_connection(&mut connection, "p1", &model.to_string(), 1).expect("apply model");
+        let values = serde_json::json!({"full_name":"O'Brien; DROP TABLE projects; --","age":32,"active":true});
+        let id = create_runtime_record(&connection, "p1", "customer", &values).expect("create record");
+        let records = list_runtime_records(&connection, "p1", "customer", 100, 0).expect("list records");
+        assert_eq!(records.len(), 1);
+        assert_eq!(records[0]["full_name"], values["full_name"]);
+        assert_eq!(records[0]["age"], 32);
+        update_runtime_record(&connection, "p1", "customer", &id, &serde_json::json!({"age":33})).expect("update record");
+        let updated = list_runtime_records(&connection, "p1", "customer", 100, 0).expect("list updated");
+        assert_eq!(updated[0]["age"], 33);
+        delete_runtime_record(&connection, "p1", "customer", &id).expect("delete record");
+        assert!(list_runtime_records(&connection, "p1", "customer", 100, 0).expect("list empty").is_empty());
+        let project_count: i64 = connection.query_row("SELECT COUNT(*) FROM projects", [], |row| row.get(0)).expect("projects remain");
+        assert_eq!(project_count, 1);
+    }
+
+    #[test]
+    fn runtime_crud_rejects_unknown_entities_fields_and_invalid_types() {
+        let mut connection = migrated_database();
+        connection.execute("INSERT INTO projects (id, name) VALUES ('p1', 'Project One')", []).expect("project");
+        let model = serde_json::json!({
+            "entities": [{"id":"customer","name":"Customer","fields":[
+                {"name":"age","fieldType":"integer","required":false,"unique":false}
+            ]}],
+            "relationships": []
+        });
+        apply_data_model_migration_to_connection(&mut connection, "p1", &model.to_string(), 1).expect("apply model");
+        assert!(create_runtime_record(&connection, "p1", "missing", &serde_json::json!({})).is_err());
+        assert!(create_runtime_record(&connection, "p1", "customer", &serde_json::json!({"unknown":"x"})).is_err());
+        assert!(create_runtime_record(&connection, "p1", "customer", &serde_json::json!({"age":"not an integer"})).is_err());
+        assert!(create_runtime_record(&connection, "missing-project", "customer", &serde_json::json!({})).is_err());
     }
 
     #[test]

@@ -92,3 +92,12 @@ Last updated: 2026-12-11
 - [x] Added a saved-model-only Review & Apply UI with explicit confirmation, stale-preview protection, and a migration history view.
 - [ ] Automatic rollback is not implemented; users are warned to back up before applying schema changes.
 - [ ] CI verification for this milestone is pending; frontend variable scope and remaining repeated Rust formatting differences were corrected for recheck.
+
+
+## Generated runtime CRUD milestone
+- [x] Added native create, list, update, and delete record commands bound to the latest applied project data model.
+- [x] Runtime entity and field identifiers are resolved from validated model metadata; record values use SQLite parameters.
+- [x] Added type validation for text, integer, decimal, boolean, date, datetime, and JSON fields.
+- [x] Added pagination limits (maximum 500 records per query).
+- [x] Added regression tests for CRUD lifecycle, SQL-injection-shaped values, unknown entities/fields, invalid types, and project validation.
+- [ ] Add the visual Record Explorer UI, relationship foreign-key editing, and CI verification.
