@@ -101,4 +101,4 @@ Last updated: 2026-12-11
 - [x] Added pagination limits (maximum 500 records per query).
 - [x] Added regression tests for CRUD lifecycle, SQL-injection-shaped values, unknown entities/fields, invalid types, and project validation.
 - [x] Added a Record Explorer UI with entity selection, create/edit/delete controls, typed field inputs, and a bounded record list.
-- [ ] Add relationship foreign-key editing and verify the complete native + frontend CI run.
+- [ ] Add relationship foreign-key editing and verify the complete native + frontend CI run; the first native check identified rustfmt-only differences, now corrected.
