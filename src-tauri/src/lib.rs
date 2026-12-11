@@ -636,6 +636,7 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
+    use super::compile_data_model_sql;
     use rusqlite::Connection;
 
     fn migrated_database() -> Connection {

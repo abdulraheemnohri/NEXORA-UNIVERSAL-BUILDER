@@ -18,7 +18,7 @@ Last updated: 2026-12-11
 - [x] CI runner initialization corrected for the repository's SHA-256 Git object format.
 - [x] Frontend TypeScript/Vite production build passed in CI.
 - [x] Playwright smoke tests passed in CI.
-- [ ] Rust formatting check: latest CI run 39 failed on four formatting differences; corrected formatting is being committed and will be rechecked.
+- [x] Rust formatting check passed on commit e4dd515; Rust tests then exposed a missing parent-module import in the test module, now corrected and queued for recheck.
 - [x] Removed the implicit missing Tauri bundle icon reference by explicitly configuring an empty icon list.
 - [x] Added SQLite schema version 2 for local projects, with active/archived states and an update index.
 - [x] Added native commands for listing, creating, duplicating, and archiving projects with input validation.
@@ -50,12 +50,13 @@ Last updated: 2026-12-11
 - [x] Connected the UI to Tauri commands for local SQLite persistence; browser preview clearly disables persistence actions instead of pretending to save.
 - [x] Added a Playwright check for the browser-preview storage boundary.
 - [x] Corrected the two Rust formatting differences reported by CI run 14.
-- [x] Corrected the four additional Rust formatting differences reported by CI run 39; native tests were skipped until formatting passes.
+- [x] Corrected the four additional Rust formatting differences reported by CI run 39.
+- [x] Fixed the test module import for the SQL compiler after CI surfaced unresolved function references.
 - [ ] Re-run native Rust tests and Tauri check against the latest changes.
 
 ## Verification
 - Branch tree restoration: recovered the full application source after an erroneous icon-fix commit removed tracked files; restored files were verified by reading the Git tree.
-- CI on restored tree: pending; previous Rust failure was caused by the pre-correction icon asset and must be rechecked.
+- CI on restored tree: earlier icon configuration issue was resolved; latest frontend and Playwright checks pass, Rust formatting passes, and native tests are being iteratively corrected from CI compiler feedback.
 - CI run 14: frontend build and Playwright passed; Rust formatting failed on two line-wrapping differences in project command signatures, later corrected.
 - CI run 8: Rust tests failed because Tauri's build-time context generator attempted to load the absent src-tauri/icons/icon.png. The native check was skipped after that failure.
 - The configuration now explicitly uses no bundle icons; CI run 9 rechecked the icon configuration change.
