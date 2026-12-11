@@ -137,9 +137,9 @@ export default function App() {
       }
     }
     const entityIds = new Set(modelEntities.map((entity) => entity.id));
-    const relationshipKeys = modelRelationships.map((relation) => `${relation.fromEntityId}:${relation.toEntityId}:${relation.cardinality}`);
+    const relationshipKeys = modelRelationships.map((relation) => `${relation.fromEntityId}:${relation.toEntityId}`);
     if (modelRelationships.some((relation) => !entityIds.has(relation.fromEntityId) || !entityIds.has(relation.toEntityId) || !["one-to-one", "one-to-many", "many-to-many"].includes(relation.cardinality)) || new Set(relationshipKeys).size !== relationshipKeys.length) {
-      setError("Relationships must reference existing entities and must not duplicate the same entity pair and cardinality."); return;
+      setError("Relationships must reference existing entities and must not duplicate the same entity pair."); return;
     }
     setBusy(true); setError(""); setNotice("");
     try {

@@ -418,7 +418,7 @@ fn compile_data_model_sql(content_json: &str) -> Result<String, String> {
         if !valid_sql_identifier(name) {
             return Err(format!("Invalid entity identifier: {name}"));
         }
-        if !entity_ids.insert(id.to_string(), name.to_string()) {
+        if entity_ids.insert(id.to_string(), name.to_string()).is_some() {
             return Err(format!("Duplicate entity id: {id}"));
         }
         if !entity_names.insert(name.to_ascii_lowercase()) {
@@ -479,7 +479,7 @@ fn compile_data_model_sql(content_json: &str) -> Result<String, String> {
         if !["one-to-one", "one-to-many", "many-to-many"].contains(&cardinality) {
             return Err(format!("Unsupported relationship cardinality: {cardinality}"));
         }
-        let key = format!("{}:{}:{}", from_id, to_id, cardinality);
+        let key = format!("{}:{}", from_id, to_id);
         if !relation_keys.insert(key) {
             return Err("Duplicate relationship definition".to_string());
         }
