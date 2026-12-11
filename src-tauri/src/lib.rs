@@ -399,7 +399,9 @@ fn sql_quote(value: &str) -> String {
 fn compile_data_model_sql(content_json: &str) -> Result<String, String> {
     let model: serde_json::Value = serde_json::from_str(content_json)
         .map_err(|error| format!("Data model JSON is invalid: {error}"))?;
-    let entities = model.get("entities").and_then(|value| value.as_array())
+    let entities = model
+        .get("entities")
+        .and_then(|value| value.as_array())
         .ok_or_else(|| "Data model must contain an entities array".to_string())?;
     if entities.is_empty() {
         return Err("Data model must contain at least one entity".to_string());
@@ -408,12 +410,18 @@ fn compile_data_model_sql(content_json: &str) -> Result<String, String> {
     let mut entity_ids = std::collections::HashMap::new();
     let mut entity_names = std::collections::HashSet::new();
     let mut statements = Vec::new();
-    let allowed_types = ["text", "integer", "decimal", "boolean", "date", "datetime", "json"];
+    let allowed_types = [
+        "text", "integer", "decimal", "boolean", "date", "datetime", "json",
+    ];
 
     for entity in entities {
-        let id = entity.get("id").and_then(|value| value.as_str())
+        let id = entity
+            .get("id")
+            .and_then(|value| value.as_str())
             .ok_or_else(|| "Every entity must have a string id".to_string())?;
-        let name = entity.get("name").and_then(|value| value.as_str())
+        let name = entity
+            .get("name")
+            .and_then(|value| value.as_str())
             .ok_or_else(|| "Every entity must have a name".to_string())?;
         if !valid_sql_identifier(name) {
             return Err(format!("Invalid entity identifier: {name}"));
@@ -424,60 +432,98 @@ fn compile_data_model_sql(content_json: &str) -> Result<String, String> {
         if !entity_names.insert(name.to_ascii_lowercase()) {
             return Err(format!("Duplicate entity name: {name}"));
         }
-        let fields = entity.get("fields").and_then(|value| value.as_array())
+        let fields = entity
+            .get("fields")
+            .and_then(|value| value.as_array())
             .ok_or_else(|| format!("Entity {name} must contain a fields array"))?;
         let mut field_names = std::collections::HashSet::new();
         let mut columns = vec!["\"id\" TEXT PRIMARY KEY NOT NULL".to_string()];
         for field in fields {
-            let field_name = field.get("name").and_then(|value| value.as_str())
+            let field_name = field
+                .get("name")
+                .and_then(|value| value.as_str())
                 .ok_or_else(|| format!("Entity {name} contains a field without a name"))?;
             if !valid_sql_identifier(field_name) {
-                return Err(format!("Invalid field identifier in {name}: {field_name}"));
+                return Err(format!(
+                    "Invalid field identifier in {name}: {field_name}"
+                ));
             }
             let normalized = field_name.to_ascii_lowercase();
             if !field_names.insert(normalized.clone()) {
                 return Err(format!("Duplicate field name in {name}: {field_name}"));
             }
             if normalized == "id" {
-                return Err(format!("Field name 'id' is reserved in entity {name}; the runtime adds its own primary key"));
+                return Err(format!(
+                    "Field name 'id' is reserved in entity {name}; the runtime adds its own primary key"
+                ));
             }
-            let field_type = field.get("fieldType").and_then(|value| value.as_str())
+            let field_type = field
+                .get("fieldType")
+                .and_then(|value| value.as_str())
                 .ok_or_else(|| format!("Field {name}.{field_name} has no data type"))?;
             if !allowed_types.contains(&field_type) {
-                return Err(format!("Unsupported data type for {name}.{field_name}: {field_type}"));
+                return Err(format!(
+                    "Unsupported data type for {name}.{field_name}: {field_type}"
+                ));
             }
             let sql_type = match field_type {
                 "integer" | "boolean" => "INTEGER",
                 "decimal" => "REAL",
                 _ => "TEXT",
             };
-            let required = field.get("required").and_then(|value| value.as_bool()).unwrap_or(false);
-            let unique = field.get("unique").and_then(|value| value.as_bool()).unwrap_or(false);
+            let required = field
+                .get("required")
+                .and_then(|value| value.as_bool())
+                .unwrap_or(false);
+            let unique = field
+                .get("unique")
+                .and_then(|value| value.as_bool())
+                .unwrap_or(false);
             let mut column = format!("{} {}", sql_quote(field_name), sql_type);
-            if required { column.push_str(" NOT NULL"); }
-            if unique { column.push_str(" UNIQUE"); }
+            if required {
+                column.push_str(" NOT NULL");
+            }
+            if unique {
+                column.push_str(" UNIQUE");
+            }
             columns.push(column);
-            field_names.insert(normalized);
         }
-        statements.push(format!("CREATE TABLE {} (\n  {}\n);", sql_quote(name), columns.join(",\n  ")));
+        statements.push(format!(
+            "CREATE TABLE {} (\n  {}\n);",
+            sql_quote(name),
+            columns.join(",\n  ")
+        ));
     }
 
-    let relationships = model.get("relationships").and_then(|value| value.as_array())
-        .cloned().unwrap_or_default();
+    let relationships = model
+        .get("relationships")
+        .and_then(|value| value.as_array())
+        .cloned()
+        .unwrap_or_default();
     let mut relation_keys = std::collections::HashSet::new();
     for relation in relationships {
-        let from_id = relation.get("fromEntityId").and_then(|value| value.as_str())
+        let from_id = relation
+            .get("fromEntityId")
+            .and_then(|value| value.as_str())
             .ok_or_else(|| "Relationship is missing fromEntityId".to_string())?;
-        let to_id = relation.get("toEntityId").and_then(|value| value.as_str())
+        let to_id = relation
+            .get("toEntityId")
+            .and_then(|value| value.as_str())
             .ok_or_else(|| "Relationship is missing toEntityId".to_string())?;
-        let cardinality = relation.get("cardinality").and_then(|value| value.as_str())
+        let cardinality = relation
+            .get("cardinality")
+            .and_then(|value| value.as_str())
             .ok_or_else(|| "Relationship is missing cardinality".to_string())?;
-        let from_name = entity_ids.get(from_id)
+        let from_name = entity_ids
+            .get(from_id)
             .ok_or_else(|| format!("Relationship references unknown source entity: {from_id}"))?;
-        let to_name = entity_ids.get(to_id)
+        let to_name = entity_ids
+            .get(to_id)
             .ok_or_else(|| format!("Relationship references unknown target entity: {to_id}"))?;
         if !["one-to-one", "one-to-many", "many-to-many"].contains(&cardinality) {
-            return Err(format!("Unsupported relationship cardinality: {cardinality}"));
+            return Err(format!(
+                "Unsupported relationship cardinality: {cardinality}"
+            ));
         }
         let key = format!("{}:{}", from_id, to_id);
         if !relation_keys.insert(key) {
@@ -486,16 +532,35 @@ fn compile_data_model_sql(content_json: &str) -> Result<String, String> {
         match cardinality {
             "one-to-one" | "one-to-many" => {
                 let fk = format!("{}_id", from_name.to_ascii_lowercase());
-                let target_entity = entities.iter().find(|entity| entity.get("id").and_then(|value| value.as_str()) == Some(to_id)).expect("validated target entity");
-                let target_fields = target_entity.get("fields").and_then(|value| value.as_array()).expect("validated fields array");
-                if target_fields.iter().any(|field| field.get("name").and_then(|value| value.as_str()).is_some_and(|name| name.eq_ignore_ascii_case(&fk))) {
-                    return Err(format!("Relationship column {fk} conflicts with an existing field in {to_name}"));
+                let target_entity = entities
+                    .iter()
+                    .find(|entity| {
+                        entity.get("id").and_then(|value| value.as_str()) == Some(to_id)
+                    })
+                    .expect("validated target entity");
+                let target_fields = target_entity
+                    .get("fields")
+                    .and_then(|value| value.as_array())
+                    .expect("validated fields array");
+                if target_fields.iter().any(|field| {
+                    field
+                        .get("name")
+                        .and_then(|value| value.as_str())
+                        .is_some_and(|name| name.eq_ignore_ascii_case(&fk))
+                }) {
+                    return Err(format!(
+                        "Relationship column {fk} conflicts with an existing field in {to_name}"
+                    ));
                 }
                 statements.push(format!(
                     "ALTER TABLE {} ADD COLUMN {} TEXT{} REFERENCES {}(\"id\");",
                     sql_quote(to_name),
                     sql_quote(&fk),
-                    if cardinality == "one-to-one" { " UNIQUE" } else { "" },
+                    if cardinality == "one-to-one" {
+                        " UNIQUE"
+                    } else {
+                        ""
+                    },
                     sql_quote(from_name)
                 ));
             }
@@ -506,7 +571,9 @@ fn compile_data_model_sql(content_json: &str) -> Result<String, String> {
                     to_name.to_ascii_lowercase()
                 );
                 if entity_names.contains(&join_name.to_ascii_lowercase()) {
-                    return Err(format!("Generated relationship table name conflicts with entity: {join_name}"));
+                    return Err(format!(
+                        "Generated relationship table name conflicts with entity: {join_name}"
+                    ));
                 }
                 statements.push(format!(
                     "CREATE TABLE {} (\n  {} TEXT NOT NULL REFERENCES {}(\"id\"),\n  {} TEXT NOT NULL REFERENCES {}(\"id\"),\n  PRIMARY KEY ({}, {})\n);",
@@ -603,7 +670,9 @@ mod tests {
         let sql = compile_data_model_sql(&model.to_string()).expect("valid model SQL");
         assert!(sql.contains("CREATE TABLE \"Customer\""));
         assert!(sql.contains("\"full_name\" TEXT NOT NULL"));
-        assert!(sql.contains("ALTER TABLE \"Complaint\" ADD COLUMN \"customer_id\" TEXT REFERENCES \"Customer\""));
+        assert!(sql.contains(
+            "ALTER TABLE \"Complaint\" ADD COLUMN \"customer_id\" TEXT REFERENCES \"Customer\""
+        ));
         assert!(sql.contains("CREATE TABLE \"rel_complaint_tag\""));
         assert!(sql.contains("PRIMARY KEY (\"complaint_id\", \"tag_id\")"));
     }
@@ -638,6 +707,32 @@ mod tests {
             ]}]
         });
         assert!(compile_data_model_sql(&unknown_type.to_string()).is_err());
+    }
+
+    #[test]
+    fn data_model_compiler_rejects_duplicate_relationships_and_foreign_key_collisions() {
+        let duplicate = serde_json::json!({
+            "entities":[
+                {"id":"a","name":"Account","fields":[]},
+                {"id":"b","name":"Bill","fields":[]}
+            ],
+            "relationships":[
+                {"fromEntityId":"a","toEntityId":"b","cardinality":"one-to-many"},
+                {"fromEntityId":"a","toEntityId":"b","cardinality":"one-to-one"}
+            ]
+        });
+        assert!(compile_data_model_sql(&duplicate.to_string()).is_err());
+
+        let collision = serde_json::json!({
+            "entities":[
+                {"id":"a","name":"Account","fields":[]},
+                {"id":"b","name":"Bill","fields":[{"name":"account_id","fieldType":"text"}]}
+            ],
+            "relationships":[
+                {"fromEntityId":"a","toEntityId":"b","cardinality":"one-to-many"}
+            ]
+        });
+        assert!(compile_data_model_sql(&collision.to_string()).is_err());
     }
 
     #[test]
