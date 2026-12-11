@@ -100,4 +100,5 @@ Last updated: 2026-12-11
 - [x] Added type validation for text, integer, decimal, boolean, date, datetime, and JSON fields.
 - [x] Added pagination limits (maximum 500 records per query).
 - [x] Added regression tests for CRUD lifecycle, SQL-injection-shaped values, unknown entities/fields, invalid types, and project validation.
-- [ ] Add the visual Record Explorer UI, relationship foreign-key editing, and CI verification.
+- [x] Added a Record Explorer UI with entity selection, create/edit/delete controls, typed field inputs, and a bounded record list.
+- [ ] Add relationship foreign-key editing and verify the complete native + frontend CI run.

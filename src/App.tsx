@@ -9,6 +9,7 @@ type ModelField = { id: string; name: string; fieldType: string; required: boole
 type ModelEntity = { id: string; name: string; fields: ModelField[] };
 type ModelRelationship = { id: string; fromEntityId: string; toEntityId: string; cardinality: "one-to-one" | "one-to-many" | "many-to-many" };
 type SchemaMigration = { migrationHash: string; sourceRevision: number; sqlText: string; appliedAt: string };
+type RuntimeRecord = Record<string, unknown>;
 
 const modules = [
   ["📣", "Complaint & service requests", "Tickets, SLAs, assignments and resolution"],
@@ -25,7 +26,7 @@ const modules = [
   ["🧩", "Plugin & extension manager", "Local packages, capability grants and compatibility checks"],
   ["📊", "Reports & analytics", "Dashboards, metrics, exports and scheduled reports"],
 ] as const;
-const navigation = ["Overview", "Applications", "Templates", "Page designer", "Form designer", "Data designer", "Workflow studio", "Module library", "Users & permissions", "Integrations", "Backups & restore", "Settings"];
+const navigation = ["Overview", "Applications", "Templates", "Page designer", "Form designer", "Data designer", "Data records", "Workflow studio", "Module library", "Users & permissions", "Integrations", "Backups & restore", "Settings"];
 
 export default function App() {
   const [runtime, setRuntime] = useState<RuntimeStatus | null>(null);
@@ -55,6 +56,10 @@ export default function App() {
   const [migrationPreview, setMigrationPreview] = useState("");
   const [previewedModelJson, setPreviewedModelJson] = useState("");
   const [schemaMigrations, setSchemaMigrations] = useState<SchemaMigration[]>([]);
+  const [recordEntityId, setRecordEntityId] = useState("");
+  const [recordRows, setRecordRows] = useState<RuntimeRecord[]>([]);
+  const [recordDraft, setRecordDraft] = useState<Record<string, string>>({});
+  const [editingRecordId, setEditingRecordId] = useState<string | null>(null);
 
   const loadProjects = useCallback(async () => {
     try {
@@ -220,6 +225,89 @@ export default function App() {
     setError("");
   }
 
+
+  async function openRecordExplorer(project: Project) {
+    setSelectedProject(project);
+    const docs = await invoke<ProjectDocument[]>("list_project_documents", { projectId: project.id, documentType: "data_model" });
+    const doc = docs[0];
+    if (!doc) { setModelEntities([]); setRecordEntityId(""); setRecordRows([]); setError("Create and save a data model first."); return; }
+    const data = JSON.parse(doc.contentJson) as { entities?: ModelEntity[] };
+    const entities = data.entities ?? [];
+    setModelEntities(entities);
+    if (entities.length === 0) { setRecordEntityId(""); setRecordRows([]); setError("The saved data model has no entities."); return; }
+    setRecordEntityId(entities[0].id);
+    setRecordDraft({});
+    setEditingRecordId(null);
+    await loadRuntimeRecords(project.id, entities[0].id);
+  }
+
+  async function loadRuntimeRecords(projectId: string, entityId: string) {
+    setBusy(true); setError("");
+    try {
+      const rows = await invoke<RuntimeRecord[]>("list_runtime_records_command", { projectId, entityId, limit: 100, offset: 0 });
+      setRecordRows(rows);
+    } catch (err) { setRecordRows([]); setError(String(err)); }
+    finally { setBusy(false); }
+  }
+
+  function resetRecordDraft() { setRecordDraft({}); setEditingRecordId(null); }
+
+  async function saveRuntimeRecord() {
+    if (!selectedProject || !recordEntityId) return;
+    const entity = modelEntities.find((item) => item.id === recordEntityId);
+    if (!entity) return;
+    const values: Record<string, unknown> = {};
+    try {
+      for (const field of entity.fields) {
+        const raw = recordDraft[field.name] ?? "";
+        if (raw === "") { values[field.name] = null; continue; }
+        if (field.fieldType === "integer") values[field.name] = Number.parseInt(raw, 10);
+        else if (field.fieldType === "decimal") values[field.name] = Number(raw);
+        else if (field.fieldType === "boolean") values[field.name] = raw === "true";
+        else if (field.fieldType === "json") values[field.name] = JSON.parse(raw);
+        else values[field.name] = raw;
+      }
+    } catch (err) { setError("Check the record values: " + String(err)); return; }
+    setBusy(true); setError(""); setNotice("");
+    try {
+      if (editingRecordId) {
+        await invoke("update_runtime_record_command", { projectId: selectedProject.id, entityId: recordEntityId, recordId: editingRecordId, values });
+        setNotice("Record updated.");
+      } else {
+        await invoke<string>("create_runtime_record_command", { projectId: selectedProject.id, entityId: recordEntityId, values });
+        setNotice("Record created.");
+      }
+      resetRecordDraft();
+      await loadRuntimeRecords(selectedProject.id, recordEntityId);
+    } catch (err) { setError(String(err)); }
+    finally { setBusy(false); }
+  }
+
+  function editRuntimeRecord(record: RuntimeRecord) {
+    const entity = modelEntities.find((item) => item.id === recordEntityId);
+    if (!entity) return;
+    const draft: Record<string, string> = {};
+    for (const field of entity.fields) {
+      const value = record[field.name];
+      draft[field.name] = value === null || value === undefined ? "" :
+        field.fieldType === "json" ? JSON.stringify(value) :
+        field.fieldType === "boolean" ? (value ? "true" : "false") : String(value);
+    }
+    setRecordDraft(draft);
+    setEditingRecordId(String(record.id));
+  }
+
+  async function removeRuntimeRecord(record: RuntimeRecord) {
+    if (!selectedProject || !recordEntityId || !window.confirm("Permanently delete this record?")) return;
+    setBusy(true); setError("");
+    try {
+      await invoke("delete_runtime_record_command", { projectId: selectedProject.id, entityId: recordEntityId, recordId: String(record.id) });
+      setNotice("Record deleted.");
+      await loadRuntimeRecords(selectedProject.id, recordEntityId);
+    } catch (err) { setError(String(err)); }
+    finally { setBusy(false); }
+  }
+
   async function createProject(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setBusy(true); setError(""); setNotice("");
@@ -258,7 +346,7 @@ export default function App() {
         <div className="workspace-switcher"><small>LOCAL WORKSPACE</small><strong>My Applications <span>⌄</span></strong></div>
         <p className="nav-label">WORKSPACE</p>
         <nav aria-label="Main navigation">
-          {navigation.map((item, index) => <button className={activeNav === item ? "nav-item active" : "nav-item"} key={item} onClick={() => { setActiveNav(item); if (item === "Data designer" && selectedProject) void loadModels(selectedProject).catch((err) => setError(String(err))); }} type="button"><span className="nav-glyph">{["◈", "▦", "▤", "◫", "▧", "▥", "⌘", "▣", "♙", "⇄", "◷", "⚙"][index]}</span>{item}</button>)}
+          {navigation.map((item, index) => <button className={activeNav === item ? "nav-item active" : "nav-item"} key={item} onClick={() => { setActiveNav(item); if (item === "Data designer" && selectedProject) void loadModels(selectedProject).catch((err) => setError(String(err))); if (item === "Data records" && selectedProject) void openRecordExplorer(selectedProject).catch((err) => setError(String(err))); }} type="button"><span className="nav-glyph">{["◈", "▦", "▤", "◫", "▧", "▥", "▤", "⌘", "▣", "♙", "⇄", "◷", "⚙"][index]}</span>{item}</button>)}
         </nav>
         <div className="sidebar-footer"><span className="status-dot" /><strong>{isNative ? "OFFLINE READY" : "LOCAL PREVIEW"}</strong><small>{runtime?.platform ?? "Browser preview"}</small></div>
       </aside>
@@ -286,6 +374,22 @@ export default function App() {
               {formFields.map((field, index) => <div className="field-row" key={field.id}><input aria-label={"Field "+(index+1)+" label"} value={field.label} onChange={(e) => setFormFields((items) => items.map((f) => f.id === field.id ? {...f,label:e.target.value} : f))}/><select aria-label={"Field "+(index+1)+" type"} value={field.fieldType} onChange={(e) => setFormFields((items) => items.map((f) => f.id === field.id ? {...f,fieldType:e.target.value} : f))}><option value="text">Text</option><option value="email">Email</option><option value="number">Number</option><option value="date">Date</option><option value="textarea">Long text</option><option value="select">Select</option></select><label><input type="checkbox" checked={field.required} onChange={(e) => setFormFields((items) => items.map((f) => f.id === field.id ? {...f,required:e.target.checked} : f))}/> Required</label><button aria-label={"Remove field "+(index+1)} onClick={() => setFormFields((items) => items.filter((f) => f.id !== field.id))}>×</button></div>)}
               <div className="form-preview"><h2>{formTitle}</h2><p>{formDescription}</p>{formFields.map((field) => <label key={field.id}>{field.label}{field.required ? " *" : ""}<input disabled placeholder={field.fieldType+" preview"}/></label>)}</div>
               <h2>Saved forms</h2>{formDocs.map((doc) => <button className={activeDocId === doc.id ? "document-choice selected" : "document-choice"} key={doc.id} onClick={() => openSavedForm(doc)}>{doc.name} · revision {doc.revision}</button>)}
+            </div>}
+          </section>
+        ) : activeNav === "Data records" ? (
+          <section className="applications-view">
+            <div className="welcome-row"><div><p className="eyebrow">RUNTIME / DATA</p><h1>Data records</h1><p className="subtitle">{selectedProject ? selectedProject.name : "Open an application first."}</p></div></div>
+            {!isNative && <div className="notice warning">Record operations require the native Tauri runtime and local SQLite database.</div>}
+            {notice && <div className="notice success" role="status">{notice}</div>}
+            {error && <div className="notice error" role="alert">{error}</div>}
+            {!selectedProject ? <div className="empty-state"><h2>No application selected</h2><button className="primary-button" onClick={() => setActiveNav("Applications")}>Go to applications</button></div> : <div className="panel record-explorer">
+              <div className="record-toolbar"><label className="editor-label">Entity<select aria-label="Record entity" value={recordEntityId} onChange={(event) => { const id = event.target.value; setRecordEntityId(id); resetRecordDraft(); void loadRuntimeRecords(selectedProject.id, id); }}>{modelEntities.map((entity) => <option key={entity.id} value={entity.id}>{entity.name}</option>)}</select></label><button className="primary-button" onClick={resetRecordDraft} disabled={!recordEntityId || busy}>＋ New record</button></div>
+              {recordEntityId && <div className="record-form"><div className="panel-heading"><h2>{editingRecordId ? "Edit record" : "Create record"}</h2><span>{modelEntities.find((item) => item.id === recordEntityId)?.name}</span></div>
+                {(modelEntities.find((item) => item.id === recordEntityId)?.fields ?? []).map((field) => <label className="editor-label" key={field.id}>{field.name}{field.required ? " *" : ""}{field.fieldType === "boolean" ? <select aria-label={field.name} value={recordDraft[field.name] ?? ""} onChange={(event) => setRecordDraft((draft) => ({...draft,[field.name]:event.target.value}))}><option value="">Not set</option><option value="true">True</option><option value="false">False</option></select> : <input aria-label={field.name} type={field.fieldType === "integer" || field.fieldType === "decimal" ? "number" : field.fieldType === "date" ? "date" : "text"} step={field.fieldType === "decimal" ? "any" : undefined} value={recordDraft[field.name] ?? ""} onChange={(event) => setRecordDraft((draft) => ({...draft,[field.name]:event.target.value}))} placeholder={field.fieldType === "json" ? "Enter valid JSON" : field.fieldType}/>}</label>)}
+                <div className="model-actions"><button className="secondary-button" onClick={resetRecordDraft}>Cancel</button><button className="primary-button" onClick={() => void saveRuntimeRecord()} disabled={busy}>{editingRecordId ? "Update record" : "Create record"}</button></div>
+              </div>}
+              <div className="panel-heading"><h2>Records</h2><span>{recordRows.length} loaded · max 100</span></div>
+              {recordRows.length === 0 ? <p className="workflow-note">No records found. Create the first record above after applying the data model migration.</p> : <div className="record-list">{recordRows.map((record) => <article className="record-row" key={String(record.id)}><div><strong>{String(record.id).slice(0, 12)}</strong><small>{(modelEntities.find((item) => item.id === recordEntityId)?.fields ?? []).map((field) => field.name + ": " + String(record[field.name] ?? "—")).join(" · ")}</small></div><div className="record-actions"><button className="quiet-button" onClick={() => editRuntimeRecord(record)}>Edit</button><button className="danger-action" onClick={() => void removeRuntimeRecord(record)} disabled={busy}>Delete</button></div></article>)}</div>}
             </div>}
           </section>
         ) : activeNav === "Data designer" ? (

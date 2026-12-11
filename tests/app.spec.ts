@@ -57,3 +57,12 @@ test("data designer keeps schema apply unavailable in browser preview", async ({
   await expect(page.getByRole("heading", { name: "No application selected" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Review & apply migration" })).toHaveCount(0);
 });
+
+
+test("data records workspace explains native runtime and requires an application", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Data records" }).click();
+  await expect(page.getByRole("heading", { name: "Data records" })).toBeVisible();
+  await expect(page.getByText(/Record operations require the native Tauri runtime/)).toBeVisible();
+  await expect(page.getByRole("heading", { name: "No application selected" })).toBeVisible();
+});

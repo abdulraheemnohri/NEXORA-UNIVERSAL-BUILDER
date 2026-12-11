@@ -799,7 +799,7 @@ fn create_runtime_record(
     let (table, fields) = applied_model_entity(connection, project_id, entity_id)?;
     let values = record_values(&fields, values)?;
     let mut columns = vec!["\"id\"".to_string()];
-    let mut placeholders = vec!("lower(hex(randomblob(16)))".to_string());
+    let mut placeholders = vec!["lower(hex(randomblob(16)))".to_string()];
     let mut parameters = Vec::new();
     for (name, value) in values {
         columns.push(sql_quote(&name));
