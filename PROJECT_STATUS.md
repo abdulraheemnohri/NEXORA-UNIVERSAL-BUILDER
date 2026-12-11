@@ -27,10 +27,10 @@ Last updated: 2026-12-11
 - [x] Added schema version 3 for project-scoped page, form, data-model, and workflow documents.
 - [x] Added typed native list/save/delete commands with JSON validation, 1 MB payload limit, project scoping, and optimistic revision checks.
 - [x] Added migration and persistence/security regression tests.
-- [ ] Connect the Form Designer UI to these commands and add document save/reopen end-to-end coverage.
+- [x] Added project selection and a visual Form Designer with editable field labels, types, required flags, preview, saved-document selection, and revision-aware local save/reopen.\n- [ ] Add native desktop integration tests for persistence and conflict recovery.
 
 ## Not yet implemented
-- [ ] Visual page, form, database, and workflow designers in the running app (document persistence API is now available).
+- [x] Form Designer UI connected to project-scoped document persistence.\n- [ ] Visual page, data-model, and workflow designers in the running app.
 - [ ] Runtime schema compiler and generated-app renderer.
 - [ ] Full implementations of the 13 built-in modules.
 - [ ] Authentication, recovery, RBAC, and project isolation.

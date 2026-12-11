@@ -24,3 +24,12 @@ test("applications workspace explains browser preview storage limits", async ({ 
   await expect(page.getByText(/Project persistence is available inside the Tauri desktop app/)).toBeVisible();
   await expect(page.getByRole("button", { name: "＋ New application" })).toBeDisabled();
 });
+
+
+test("form designer explains native storage boundary in browser preview", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Form designer" }).click();
+  await expect(page.getByRole("heading", { name: "Form designer" })).toBeVisible();
+  await expect(page.getByText(/Form storage requires the Tauri desktop app/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Save form" })).toBeDisabled();
+});
