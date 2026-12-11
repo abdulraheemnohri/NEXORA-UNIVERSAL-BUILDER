@@ -91,4 +91,4 @@ Last updated: 2026-12-11
 - [x] Added transaction rollback and idempotency Rust regression tests.
 - [x] Added a saved-model-only Review & Apply UI with explicit confirmation, stale-preview protection, and a migration history view.
 - [ ] Automatic rollback is not implemented; users are warned to back up before applying schema changes.
-- [ ] CI verification for this milestone is pending.
+- [ ] CI verification for this milestone is pending; first formatting pass reported line-wrapping differences, now corrected for recheck.

@@ -600,7 +600,6 @@ fn compile_data_model_sql(content_json: &str) -> Result<String, String> {
     Ok(statements.join("\n\n"))
 }
 
-
 fn apply_data_model_migration_to_connection(
     connection: &mut Connection,
     project_id: &str,
@@ -854,12 +853,14 @@ mod tests {
         assert!(compile_data_model_sql(&collision.to_string()).is_err());
     }
 
-
     #[test]
     fn schema_migration_apply_is_transactional_and_idempotent() {
         let mut connection = migrated_database();
         connection
-            .execute("INSERT INTO projects (id, name) VALUES ('p1', 'Project One')", [])
+            .execute(
+                "INSERT INTO projects (id, name) VALUES ('p1', 'Project One')",
+                [],
+            )
             .expect("insert project");
         let model = serde_json::json!({
             "entities": [{
@@ -876,11 +877,19 @@ mod tests {
             .expect("idempotent repeat");
         assert_eq!(first, second);
         let history_count: i64 = connection
-            .query_row("SELECT COUNT(*) FROM schema_migrations WHERE project_id='p1'", [], |row| row.get(0))
+            .query_row(
+                "SELECT COUNT(*) FROM schema_migrations WHERE project_id='p1'",
+                [],
+                |row| row.get(0),
+            )
             .expect("migration history count");
         assert_eq!(history_count, 1);
         let table_exists: bool = connection
-            .query_row("SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='Customer')", [], |row| row.get(0))
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='Customer')",
+                [],
+                |row| row.get(0),
+            )
             .expect("generated table exists");
         assert!(table_exists);
     }
@@ -898,9 +907,19 @@ mod tests {
             ],
             "relationships": []
         });
-        assert!(apply_data_model_migration_to_connection(&mut connection, "p1", &model.to_string(), 1).is_err());
+        assert!(apply_data_model_migration_to_connection(
+            &mut connection,
+            "p1",
+            &model.to_string(),
+            1
+        )
+        .is_err());
         let created: bool = connection
-            .query_row("SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='NewEntity')", [], |row| row.get(0))
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='NewEntity')",
+                [],
+                |row| row.get(0),
+            )
             .expect("new table lookup");
         assert!(!created);
         let history_count: i64 = connection
