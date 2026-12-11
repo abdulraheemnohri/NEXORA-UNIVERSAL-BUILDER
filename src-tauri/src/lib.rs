@@ -384,6 +384,144 @@ fn delete_project_document(
     Ok(())
 }
 
+
+fn valid_sql_identifier(value: &str) -> bool {
+    let mut chars = value.chars();
+    matches!(chars.next(), Some(first) if first.is_ascii_alphabetic())
+        && chars.all(|character| character.is_ascii_alphanumeric() || character == '_')
+        && value.len() <= 64
+}
+
+fn sql_quote(value: &str) -> String {
+    format!("\"{value}\"")
+}
+
+fn compile_data_model_sql(content_json: &str) -> Result<String, String> {
+    let model: serde_json::Value = serde_json::from_str(content_json)
+        .map_err(|error| format!("Data model JSON is invalid: {error}"))?;
+    let entities = model.get("entities").and_then(|value| value.as_array())
+        .ok_or_else(|| "Data model must contain an entities array".to_string())?;
+    if entities.is_empty() {
+        return Err("Data model must contain at least one entity".to_string());
+    }
+
+    let mut entity_ids = std::collections::HashMap::new();
+    let mut entity_names = std::collections::HashSet::new();
+    let mut statements = Vec::new();
+    let allowed_types = ["text", "integer", "decimal", "boolean", "date", "datetime", "json"];
+
+    for entity in entities {
+        let id = entity.get("id").and_then(|value| value.as_str())
+            .ok_or_else(|| "Every entity must have a string id".to_string())?;
+        let name = entity.get("name").and_then(|value| value.as_str())
+            .ok_or_else(|| "Every entity must have a name".to_string())?;
+        if !valid_sql_identifier(name) {
+            return Err(format!("Invalid entity identifier: {name}"));
+        }
+        if !entity_ids.insert(id.to_string(), name.to_string()) {
+            return Err(format!("Duplicate entity id: {id}"));
+        }
+        if !entity_names.insert(name.to_ascii_lowercase()) {
+            return Err(format!("Duplicate entity name: {name}"));
+        }
+        let fields = entity.get("fields").and_then(|value| value.as_array())
+            .ok_or_else(|| format!("Entity {name} must contain a fields array"))?;
+        let mut field_names = std::collections::HashSet::new();
+        let mut columns = vec!["\"id\" TEXT PRIMARY KEY NOT NULL".to_string()];
+        for field in fields {
+            let field_name = field.get("name").and_then(|value| value.as_str())
+                .ok_or_else(|| format!("Entity {name} contains a field without a name"))?;
+            if !valid_sql_identifier(field_name) {
+                return Err(format!("Invalid field identifier in {name}: {field_name}"));
+            }
+            let normalized = field_name.to_ascii_lowercase();
+            if !field_names.insert(normalized.clone()) {
+                return Err(format!("Duplicate field name in {name}: {field_name}"));
+            }
+            if normalized == "id" {
+                return Err(format!("Field name 'id' is reserved in entity {name}; the runtime adds its own primary key"));
+            }
+            let field_type = field.get("fieldType").and_then(|value| value.as_str())
+                .ok_or_else(|| format!("Field {name}.{field_name} has no data type"))?;
+            if !allowed_types.contains(&field_type) {
+                return Err(format!("Unsupported data type for {name}.{field_name}: {field_type}"));
+            }
+            let sql_type = match field_type {
+                "integer" | "boolean" => "INTEGER",
+                "decimal" => "REAL",
+                _ => "TEXT",
+            };
+            let required = field.get("required").and_then(|value| value.as_bool()).unwrap_or(false);
+            let unique = field.get("unique").and_then(|value| value.as_bool()).unwrap_or(false);
+            let mut column = format!("{} {}", sql_quote(field_name), sql_type);
+            if required { column.push_str(" NOT NULL"); }
+            if unique { column.push_str(" UNIQUE"); }
+            columns.push(column);
+            field_names.insert(normalized);
+        }
+        statements.push(format!("CREATE TABLE {} (\n  {}\n);", sql_quote(name), columns.join(",\n  ")));
+    }
+
+    let relationships = model.get("relationships").and_then(|value| value.as_array())
+        .cloned().unwrap_or_default();
+    let mut relation_keys = std::collections::HashSet::new();
+    for relation in relationships {
+        let from_id = relation.get("fromEntityId").and_then(|value| value.as_str())
+            .ok_or_else(|| "Relationship is missing fromEntityId".to_string())?;
+        let to_id = relation.get("toEntityId").and_then(|value| value.as_str())
+            .ok_or_else(|| "Relationship is missing toEntityId".to_string())?;
+        let cardinality = relation.get("cardinality").and_then(|value| value.as_str())
+            .ok_or_else(|| "Relationship is missing cardinality".to_string())?;
+        let from_name = entity_ids.get(from_id)
+            .ok_or_else(|| format!("Relationship references unknown source entity: {from_id}"))?;
+        let to_name = entity_ids.get(to_id)
+            .ok_or_else(|| format!("Relationship references unknown target entity: {to_id}"))?;
+        if !["one-to-one", "one-to-many", "many-to-many"].contains(&cardinality) {
+            return Err(format!("Unsupported relationship cardinality: {cardinality}"));
+        }
+        let key = format!("{}:{}:{}", from_id, to_id, cardinality);
+        if !relation_keys.insert(key) {
+            return Err("Duplicate relationship definition".to_string());
+        }
+        match cardinality {
+            "one-to-one" | "one-to-many" => {
+                let fk = format!("{}_id", from_name.to_ascii_lowercase());
+                statements.push(format!(
+                    "ALTER TABLE {} ADD COLUMN {} TEXT{} REFERENCES {}(\"id\");",
+                    sql_quote(to_name),
+                    sql_quote(&fk),
+                    if cardinality == "one-to-one" { " UNIQUE" } else { "" },
+                    sql_quote(from_name)
+                ));
+            }
+            "many-to-many" => {
+                let join_name = format!(
+                    "rel_{}_{}",
+                    from_name.to_ascii_lowercase(),
+                    to_name.to_ascii_lowercase()
+                );
+                statements.push(format!(
+                    "CREATE TABLE {} (\n  {} TEXT NOT NULL REFERENCES {}(\"id\"),\n  {} TEXT NOT NULL REFERENCES {}(\"id\"),\n  PRIMARY KEY ({}, {})\n);",
+                    sql_quote(&join_name),
+                    sql_quote(&format!("{}_id", from_name.to_ascii_lowercase())),
+                    sql_quote(from_name),
+                    sql_quote(&format!("{}_id", to_name.to_ascii_lowercase())),
+                    sql_quote(to_name),
+                    sql_quote(&format!("{}_id", from_name.to_ascii_lowercase())),
+                    sql_quote(&format!("{}_id", to_name.to_ascii_lowercase()))
+                ));
+            }
+            _ => unreachable!(),
+        }
+    }
+    Ok(statements.join("\n\n"))
+}
+
+#[tauri::command]
+fn preview_data_model_migration(content_json: String) -> Result<String, String> {
+    compile_data_model_sql(&content_json)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -413,7 +551,8 @@ pub fn run() {
             duplicate_project,
             list_project_documents,
             save_project_document,
-            delete_project_document
+            delete_project_document,
+            preview_data_model_migration
         ])
         .run(tauri::generate_context!())
         .expect("NEXORA desktop runtime failed");
@@ -435,6 +574,59 @@ mod tests {
             .execute_batch(include_str!("../migrations/0003_project_documents.sql"))
             .expect("project documents migration");
         connection
+    }
+
+    #[test]
+    fn data_model_compiler_generates_safe_tables_and_relationships() {
+        let model = serde_json::json!({
+            "entities": [
+                {"id":"customer","name":"Customer","fields":[{"name":"full_name","fieldType":"text","required":true,"unique":false}]},
+                {"id":"complaint","name":"Complaint","fields":[{"name":"summary","fieldType":"text","required":true,"unique":false}]},
+                {"id":"tag","name":"Tag","fields":[]}
+            ],
+            "relationships": [
+                {"fromEntityId":"customer","toEntityId":"complaint","cardinality":"one-to-many"},
+                {"fromEntityId":"complaint","toEntityId":"tag","cardinality":"many-to-many"}
+            ]
+        });
+        let sql = compile_data_model_sql(&model.to_string()).expect("valid model SQL");
+        assert!(sql.contains("CREATE TABLE \"Customer\""));
+        assert!(sql.contains("\"full_name\" TEXT NOT NULL"));
+        assert!(sql.contains("ALTER TABLE \"Complaint\" ADD COLUMN \"customer_id\" TEXT REFERENCES \"Customer\""));
+        assert!(sql.contains("CREATE TABLE \"rel_complaint_tag\""));
+        assert!(sql.contains("PRIMARY KEY (\"complaint_id\", \"tag_id\")"));
+    }
+
+    #[test]
+    fn data_model_compiler_rejects_unsafe_identifiers_and_missing_relationships() {
+        let invalid_name = serde_json::json!({
+            "entities":[{"id":"one","name":"Customer; DROP TABLE projects","fields":[]}]
+        });
+        assert!(compile_data_model_sql(&invalid_name.to_string()).is_err());
+
+        let missing_target = serde_json::json!({
+            "entities":[{"id":"one","name":"Customer","fields":[]}],
+            "relationships":[{"fromEntityId":"one","toEntityId":"missing","cardinality":"one-to-many"}]
+        });
+        assert!(compile_data_model_sql(&missing_target.to_string()).is_err());
+    }
+
+    #[test]
+    fn data_model_compiler_rejects_duplicate_fields_and_unknown_types() {
+        let duplicate = serde_json::json!({
+            "entities":[{"id":"one","name":"Customer","fields":[
+                {"name":"email","fieldType":"text"},
+                {"name":"Email","fieldType":"text"}
+            ]}]
+        });
+        assert!(compile_data_model_sql(&duplicate.to_string()).is_err());
+
+        let unknown_type = serde_json::json!({
+            "entities":[{"id":"one","name":"Customer","fields":[
+                {"name":"payload","fieldType":"blob"}
+            ]}]
+        });
+        assert!(compile_data_model_sql(&unknown_type.to_string()).is_err());
     }
 
     #[test]
