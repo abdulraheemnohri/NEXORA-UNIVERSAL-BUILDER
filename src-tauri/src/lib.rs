@@ -534,7 +534,10 @@ mod tests {
     fn project_documents_reject_invalid_json_and_types() {
         let connection = migrated_database();
         connection
-            .execute("INSERT INTO projects (id, name) VALUES ('p1', 'Project One')", [])
+            .execute(
+                "INSERT INTO projects (id, name) VALUES ('p1', 'Project One')",
+                [],
+            )
             .unwrap();
         let invalid = connection.execute(
             "INSERT INTO project_documents (project_id, document_type, name, content_json) VALUES ('p1', 'form', 'Bad', 'not-json')",
