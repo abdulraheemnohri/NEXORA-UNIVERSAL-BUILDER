@@ -23,7 +23,13 @@ Last updated: 2026-12-11
 - [x] Added SQLite schema version 2 for local projects, with active/archived states and an update index.
 - [x] Added native commands for listing, creating, duplicating, and archiving projects with input validation.
 
-## Project document persistence milestone\n- [x] Added schema version 3 for project-scoped page, form, data-model, and workflow documents.\n- [x] Added typed native list/save/delete commands with JSON validation, 1 MB payload limit, project scoping, and optimistic revision checks.\n- [x] Added migration and persistence/security regression tests.\n- [ ] Connect the Form Designer UI to these commands and add document save/reopen end-to-end coverage.\n\n## Not yet implemented
+## Project document persistence milestone
+- [x] Added schema version 3 for project-scoped page, form, data-model, and workflow documents.
+- [x] Added typed native list/save/delete commands with JSON validation, 1 MB payload limit, project scoping, and optimistic revision checks.
+- [x] Added migration and persistence/security regression tests.
+- [ ] Connect the Form Designer UI to these commands and add document save/reopen end-to-end coverage.
+
+## Not yet implemented
 - [ ] Visual page, form, database, and workflow designers in the running app (document persistence API is now available).
 - [ ] Runtime schema compiler and generated-app renderer.
 - [ ] Full implementations of the 13 built-in modules.
@@ -42,7 +48,9 @@ Last updated: 2026-12-11
 - [x] Corrected the two Rust formatting differences reported by CI run 14.
 - [ ] Re-run native Rust tests and Tauri check against the latest changes.
 
-## Verification\n- Branch tree restoration: recovered the full application source after an erroneous icon-fix commit removed tracked files; restored files were verified by reading the Git tree.\n- CI on restored tree: pending; previous Rust failure was caused by the pre-correction icon asset and must be rechecked.
+## Verification
+- Branch tree restoration: recovered the full application source after an erroneous icon-fix commit removed tracked files; restored files were verified by reading the Git tree.
+- CI on restored tree: pending; previous Rust failure was caused by the pre-correction icon asset and must be rechecked.
 - CI run 14: frontend build and Playwright passed; Rust formatting failed on two line-wrapping differences in project command signatures, now corrected.
 - CI run 8: Rust tests failed because Tauri's build-time context generator attempted to load the absent src-tauri/icons/icon.png. The native check was skipped after that failure.
 - The configuration now explicitly uses no bundle icons; CI run 9 is rechecking this change.

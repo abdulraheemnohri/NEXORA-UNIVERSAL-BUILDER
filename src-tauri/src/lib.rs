@@ -206,44 +206,80 @@ struct ProjectDocument {
 }
 
 fn read_project_document(connection: &Connection, id: &str) -> Result<ProjectDocument, String> {
-    connection.query_row(
-        "SELECT id, project_id, document_type, name, content_json, revision, created_at, updated_at
-         FROM project_documents WHERE id = ?1",
-        [id],
-        |row| Ok(ProjectDocument {
-            id: row.get(0)?, project_id: row.get(1)?, document_type: row.get(2)?,
-            name: row.get(3)?, content_json: row.get(4)?, revision: row.get(5)?,
-            created_at: row.get(6)?, updated_at: row.get(7)?,
-        }),
-    ).map_err(|error| format!("Could not load project document: {error}"))
+    connection
+        .query_row(
+            "SELECT id, project_id, document_type, name, content_json, revision, created_at, updated_at
+             FROM project_documents WHERE id = ?1",
+            [id],
+            |row| {
+                Ok(ProjectDocument {
+                    id: row.get(0)?,
+                    project_id: row.get(1)?,
+                    document_type: row.get(2)?,
+                    name: row.get(3)?,
+                    content_json: row.get(4)?,
+                    revision: row.get(5)?,
+                    created_at: row.get(6)?,
+                    updated_at: row.get(7)?,
+                })
+            },
+        )
+        .map_err(|error| format!("Could not load project document: {error}"))
 }
 
 #[tauri::command]
 fn list_project_documents(
-    state: State<'_, DatabaseState>, project_id: String, document_type: Option<String>,
+    state: State<'_, DatabaseState>,
+    project_id: String,
+    document_type: Option<String>,
 ) -> Result<Vec<ProjectDocument>, String> {
-    let connection = state.connection.lock().map_err(|_| "Local database lock is unavailable".to_string())?;
-    let exists: bool = connection.query_row(
-        "SELECT EXISTS(SELECT 1 FROM projects WHERE id = ?1)", [&project_id], |row| row.get(0),
-    ).map_err(|error| format!("Could not validate project: {error}"))?;
-    if !exists { return Err("Project was not found".to_string()); }
-    let mut statement = connection.prepare(
-        "SELECT id, project_id, document_type, name, content_json, revision, created_at, updated_at
-         FROM project_documents WHERE project_id = ?1 AND (?2 IS NULL OR document_type = ?2)
-         ORDER BY updated_at DESC"
-    ).map_err(|error| format!("Could not prepare document query: {error}"))?;
-    let rows = statement.query_map(params![project_id, document_type], |row| Ok(ProjectDocument {
-        id: row.get(0)?, project_id: row.get(1)?, document_type: row.get(2)?,
-        name: row.get(3)?, content_json: row.get(4)?, revision: row.get(5)?,
-        created_at: row.get(6)?, updated_at: row.get(7)?,
-    })).map_err(|error| format!("Could not list project documents: {error}"))?;
-    rows.collect::<Result<Vec<_>, _>>().map_err(|error| format!("Could not read document row: {error}"))
+    let connection = state
+        .connection
+        .lock()
+        .map_err(|_| "Local database lock is unavailable".to_string())?;
+    let exists: bool = connection
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM projects WHERE id = ?1)",
+            [&project_id],
+            |row| row.get(0),
+        )
+        .map_err(|error| format!("Could not validate project: {error}"))?;
+    if !exists {
+        return Err("Project was not found".to_string());
+    }
+    let mut statement = connection
+        .prepare(
+            "SELECT id, project_id, document_type, name, content_json, revision, created_at, updated_at
+             FROM project_documents WHERE project_id = ?1 AND (?2 IS NULL OR document_type = ?2)
+             ORDER BY updated_at DESC",
+        )
+        .map_err(|error| format!("Could not prepare document query: {error}"))?;
+    let rows = statement
+        .query_map(params![project_id, document_type], |row| {
+            Ok(ProjectDocument {
+                id: row.get(0)?,
+                project_id: row.get(1)?,
+                document_type: row.get(2)?,
+                name: row.get(3)?,
+                content_json: row.get(4)?,
+                revision: row.get(5)?,
+                created_at: row.get(6)?,
+                updated_at: row.get(7)?,
+            })
+        })
+        .map_err(|error| format!("Could not list project documents: {error}"))?;
+    rows.collect::<Result<Vec<_>, _>>()
+        .map_err(|error| format!("Could not read document row: {error}"))
 }
 
 #[tauri::command]
 fn save_project_document(
-    state: State<'_, DatabaseState>, project_id: String, document_type: String,
-    name: String, content_json: String, expected_revision: Option<i64>,
+    state: State<'_, DatabaseState>,
+    project_id: String,
+    document_type: String,
+    name: String,
+    content_json: String,
+    expected_revision: Option<i64>,
 ) -> Result<ProjectDocument, String> {
     if !["page", "form", "data_model", "workflow"].contains(&document_type.as_str()) {
         return Err("Unsupported document type".to_string());
@@ -257,40 +293,68 @@ fn save_project_document(
     }
     serde_json::from_str::<serde_json::Value>(&content_json)
         .map_err(|_| "Document content must be valid JSON".to_string())?;
-    let connection = state.connection.lock().map_err(|_| "Local database lock is unavailable".to_string())?;
-    let project_exists: bool = connection.query_row(
-        "SELECT EXISTS(SELECT 1 FROM projects WHERE id = ?1 AND status = 'active')",
-        [&project_id], |row| row.get(0),
-    ).map_err(|error| format!("Could not validate project: {error}"))?;
-    if !project_exists { return Err("Active project was not found".to_string()); }
+    let connection = state
+        .connection
+        .lock()
+        .map_err(|_| "Local database lock is unavailable".to_string())?;
+    let project_exists: bool = connection
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM projects WHERE id = ?1 AND status = 'active')",
+            [&project_id],
+            |row| row.get(0),
+        )
+        .map_err(|error| format!("Could not validate project: {error}"))?;
+    if !project_exists {
+        return Err("Active project was not found".to_string());
+    }
 
-    let existing: Option<(String, i64)> = connection.query_row(
-        "SELECT id, revision FROM project_documents WHERE project_id = ?1 AND document_type = ?2 AND name = ?3",
-        params![project_id, document_type, name],
-        |row| Ok((row.get(0)?, row.get(1)?)),
-    ).optional().map_err(|error| format!("Could not check existing document: {error}"))?;
+    let existing: Option<(String, i64)> = connection
+        .query_row(
+            "SELECT id, revision FROM project_documents WHERE project_id = ?1 AND document_type = ?2 AND name = ?3",
+            params![project_id, document_type, name],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()
+        .map_err(|error| format!("Could not check existing document: {error}"))?;
 
     let id = if let Some((id, revision)) = existing {
-        let expected = expected_revision.ok_or_else(|| "Document already exists; expected_revision is required to update it".to_string())?;
-        if expected != revision { return Err(format!("Revision conflict: expected {expected}, current revision is {revision}")); }
-        let changed = connection.execute(
-            "UPDATE project_documents SET content_json = ?1, revision = revision + 1,
-             updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
-             WHERE id = ?2 AND revision = ?3",
-            params![content_json, id, expected],
-        ).map_err(|error| format!("Could not update project document: {error}"))?;
-        if changed == 0 { return Err("Revision conflict: document changed during save".to_string()); }
+        let expected = expected_revision.ok_or_else(|| {
+            "Document already exists; expected_revision is required to update it".to_string()
+        })?;
+        if expected != revision {
+            return Err(format!(
+                "Revision conflict: expected {expected}, current revision is {revision}"
+            ));
+        }
+        let changed = connection
+            .execute(
+                "UPDATE project_documents SET content_json = ?1, revision = revision + 1,
+                 updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+                 WHERE id = ?2 AND revision = ?3",
+                params![content_json, id, expected],
+            )
+            .map_err(|error| format!("Could not update project document: {error}"))?;
+        if changed == 0 {
+            return Err("Revision conflict: document changed during save".to_string());
+        }
         id
     } else {
         if expected_revision.is_some() && expected_revision != Some(0) {
             return Err("New documents must use expected_revision 0 or omit it".to_string());
         }
-        connection.execute(
-            "INSERT INTO project_documents (project_id, document_type, name, content_json)
-             VALUES (?1, ?2, ?3, ?4)",
-            params![project_id, document_type, name, content_json],
-        ).map_err(|error| format!("Could not create project document: {error}"))?;
-        connection.query_row("SELECT id FROM project_documents WHERE rowid = last_insert_rowid()", [], |row| row.get(0))
+        connection
+            .execute(
+                "INSERT INTO project_documents (project_id, document_type, name, content_json)
+                 VALUES (?1, ?2, ?3, ?4)",
+                params![project_id, document_type, name, content_json],
+            )
+            .map_err(|error| format!("Could not create project document: {error}"))?;
+        connection
+            .query_row(
+                "SELECT id FROM project_documents WHERE rowid = last_insert_rowid()",
+                [],
+                |row| row.get(0),
+            )
             .map_err(|error| format!("Document was created but could not be loaded: {error}"))?
     };
     read_project_document(&connection, &id)
@@ -298,14 +362,26 @@ fn save_project_document(
 
 #[tauri::command]
 fn delete_project_document(
-    state: State<'_, DatabaseState>, project_id: String, document_id: String, expected_revision: i64,
+    state: State<'_, DatabaseState>,
+    project_id: String,
+    document_id: String,
+    expected_revision: i64,
 ) -> Result<(), String> {
-    let connection = state.connection.lock().map_err(|_| "Local database lock is unavailable".to_string())?;
-    let changed = connection.execute(
-        "DELETE FROM project_documents WHERE id = ?1 AND project_id = ?2 AND revision = ?3",
-        params![document_id, project_id, expected_revision],
-    ).map_err(|error| format!("Could not delete project document: {error}"))?;
-    if changed == 0 { return Err("Document was not found in this project or its revision has changed".to_string()); }
+    let connection = state
+        .connection
+        .lock()
+        .map_err(|_| "Local database lock is unavailable".to_string())?;
+    let changed = connection
+        .execute(
+            "DELETE FROM project_documents WHERE id = ?1 AND project_id = ?2 AND revision = ?3",
+            params![document_id, project_id, expected_revision],
+        )
+        .map_err(|error| format!("Could not delete project document: {error}"))?;
+    if changed == 0 {
+        return Err(
+            "Document was not found in this project or its revision has changed".to_string(),
+        );
+    }
     Ok(())
 }
 
@@ -377,7 +453,9 @@ mod tests {
             .query_row("SELECT COUNT(*) FROM projects", [], |row| row.get(0))
             .expect("projects table query");
         assert_eq!(count, 0);
-        let documents: i64 = connection.query_row("SELECT COUNT(*) FROM project_documents", [], |row| row.get(0)).expect("documents table query");
+        let documents: i64 = connection
+            .query_row("SELECT COUNT(*) FROM project_documents", [], |row| row.get(0))
+            .expect("documents table query");
         assert_eq!(documents, 0);
     }
 
@@ -409,28 +487,57 @@ mod tests {
     #[test]
     fn project_documents_are_scoped_and_revisioned() {
         let connection = migrated_database();
-        connection.execute("INSERT INTO projects (id, name) VALUES ('p1', 'Project One')", []).unwrap();
-        connection.execute("INSERT INTO projects (id, name) VALUES ('p2', 'Project Two')", []).unwrap();
+        connection
+            .execute("INSERT INTO projects (id, name) VALUES ('p1', 'Project One')", [])
+            .unwrap();
+        connection
+            .execute("INSERT INTO projects (id, name) VALUES ('p2', 'Project Two')", [])
+            .unwrap();
         connection
             .execute(
                 "INSERT INTO project_documents (project_id, document_type, name, content_json) VALUES (?1, ?2, ?3, ?4)",
                 params!["p1", "form", "Complaint Form", r#"{"fields":[]}"#],
             )
             .unwrap();
-        let id: String = connection.query_row("SELECT id FROM project_documents WHERE project_id='p1'", [], |row| row.get(0)).unwrap();
-        let changed = connection.execute("UPDATE project_documents SET content_json='{}', revision=revision+1 WHERE id=?1 AND project_id='p2' AND revision=1", [&id]).unwrap();
+        let id: String = connection
+            .query_row(
+                "SELECT id FROM project_documents WHERE project_id='p1'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        let changed = connection
+            .execute(
+                "UPDATE project_documents SET content_json='{}', revision=revision+1 WHERE id=?1 AND project_id='p2' AND revision=1",
+                [&id],
+            )
+            .unwrap();
         assert_eq!(changed, 0);
-        let revision: i64 = connection.query_row("SELECT revision FROM project_documents WHERE id=?1", [&id], |row| row.get(0)).unwrap();
+        let revision: i64 = connection
+            .query_row(
+                "SELECT revision FROM project_documents WHERE id=?1",
+                [&id],
+                |row| row.get(0),
+            )
+            .unwrap();
         assert_eq!(revision, 1);
     }
 
     #[test]
     fn project_documents_reject_invalid_json_and_types() {
         let connection = migrated_database();
-        connection.execute("INSERT INTO projects (id, name) VALUES ('p1', 'Project One')", []).unwrap();
-        let invalid = connection.execute("INSERT INTO project_documents (project_id, document_type, name, content_json) VALUES ('p1', 'form', 'Bad', 'not-json')", []);
+        connection
+            .execute("INSERT INTO projects (id, name) VALUES ('p1', 'Project One')", [])
+            .unwrap();
+        let invalid = connection.execute(
+            "INSERT INTO project_documents (project_id, document_type, name, content_json) VALUES ('p1', 'form', 'Bad', 'not-json')",
+            [],
+        );
         assert!(invalid.is_err());
-        let invalid_type = connection.execute("INSERT INTO project_documents (project_id, document_type, name, content_json) VALUES ('p1', 'script', 'Bad', '{}')", []);
+        let invalid_type = connection.execute(
+            "INSERT INTO project_documents (project_id, document_type, name, content_json) VALUES ('p1', 'script', 'Bad', '{}')",
+            [],
+        );
         assert!(invalid_type.is_err());
     }
 
